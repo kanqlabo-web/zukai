@@ -312,7 +312,12 @@ export function shapeNode(s, { selected = false, interactive = false, idx = null
   if (s.t === 'ellipse' || s.t === 'rect') {
     const fill = AREA_FILLS[s.fill] || 'none';
     const tr = `translate(${s.x},${s.y}) rotate(${s.rot || 0})`;
-    const shape = s.t === 'ellipse'
+    // 輪（hole：輪の太さ）：外と内の楕円で、内側を抜く
+    const ring = s.t === 'ellipse' && s.hole > 0 && s.hole < Math.min(s.rx, s.ry)
+      ? (() => { const e = (a, b) => `M${-a},0A${a},${b} 0 1 0 ${a},0A${a},${b} 0 1 0 ${-a},0Z`; return e(s.rx, s.ry) + e(s.rx - s.hole, s.ry - s.hole); })() : null;
+    const shape = ring
+      ? h('path', { d: ring, 'fill-rule': 'evenodd', fill, stroke: s.noline ? 'none' : INK, 'stroke-width': sw, 'stroke-dasharray': dash })
+      : s.t === 'ellipse'
       ? h('ellipse', { rx: s.rx, ry: s.ry, fill, stroke: s.noline ? 'none' : INK, 'stroke-width': sw, 'stroke-dasharray': dash })
       : h('rect', { x: -s.w / 2, y: -s.h / 2, width: s.w, height: s.h, rx: s.round ? Math.min(28, s.w / 4, s.h / 4) : 0, fill, stroke: s.noline ? 'none' : INK, 'stroke-width': sw, 'stroke-dasharray': dash });
     const hit = s.t === 'ellipse'
@@ -451,6 +456,8 @@ export function insideShape(s, x, y, margin = 0) {
     if (s.t === 'rect') return Math.abs(lx) <= s.w / 2 - margin && Math.abs(ly) <= s.h / 2 - margin;
     const rx = s.rx - margin, ry = s.ry - margin;
     if (rx <= 0 || ry <= 0) return false;
+    // 輪は、穴の中は外
+    if (s.hole > 0 && s.hole < Math.min(s.rx, s.ry)) { const ix = s.rx - s.hole + margin, iy = s.ry - s.hole + margin; if ((lx * lx) / (ix * ix) + (ly * ly) / (iy * iy) < 1) return false; }
     return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1;
   }
   if (s.t === 'blob') {
@@ -477,7 +484,7 @@ export function shapeBBox(s) {
   return [0, 0, 0, 0];
 }
 export function shapeArea(s) {
-  if (s.t === 'ellipse') return Math.PI * s.rx * s.ry;
+  if (s.t === 'ellipse') return Math.PI * (s.rx * s.ry - (s.hole > 0 && s.hole < Math.min(s.rx, s.ry) ? (s.rx - s.hole) * (s.ry - s.hole) : 0));
   if (s.t === 'rect') return s.w * s.h;
   if (s.t === 'blob') {
     const p = s.pts; let a = 0;

@@ -382,7 +382,9 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     p._rot = { a, q };
     return true;
   };
-  const textPaths = vis.filter((p) => !used.has(p) && p.fill && !p.stroke && !isRed(p.fc) && gray(p.fc) < 0.6 && !outlined(p) && (((p.y1 - p.y0) < 18 && (p.x1 - p.x0) < 160) || slanted(p)) && !isCircle(p) && p.path.length > 6);
+  // 黒い円の人の中の白い文字（名前）も文字として読む
+  const inDark = (p) => { const c = ctr(p); return persons.some((x) => (x.fill === 'black' || x.plain) && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) < x.d * 0.5 && size(p) < x.d); };
+  const textPaths = vis.filter((p) => !used.has(p) && p.fill && !p.stroke && !isRed(p.fc) && (gray(p.fc) < 0.6 || (gray(p.fc) > 0.85 && inDark(p))) && !outlined(p) && (((p.y1 - p.y0) < 18 && (p.x1 - p.x0) < 160) || slanted(p)) && !isCircle(p) && p.path.length > 6);
   const pool = [...new Set([...String(chars || '').normalize('NFKC'), ...COMMON, ...KANA, ...ASCII])].filter((ch) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9ー々]/u.test(ch));
   // 図形描画を PDF でも取り出せたときは、PDF の中の本当の文字を使う（形から読むと、アニ→アユのように間違えることがある）
   const claimed = new Set();
@@ -491,7 +493,7 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     }
     // 円の中の文字は、その人の名前（縦書きの名前もあるので、行はつなげる）
     const tc = ctr(p);
-    const owner = persons.find((x) => x.circle && Math.hypot(x.c[0] - tc[0], x.c[1] - tc[1]) < x.d * 0.55);
+    const owner = persons.find((x) => (x.circle || x.plain || x.fill === 'black') && Math.hypot(x.c[0] - tc[0], x.c[1] - tc[1]) < x.d * 0.55);
     if (owner) { (owner.texts = owner.texts || []).push({ y: p.y0, x: p.x0, t: out.join('') }); continue; }
     const [tx, ty] = M(ctr(p));
     shapes.push({ t: 'text', text: out.join('\n'), x: Math.round(tx), y: Math.round(ty), size: Math.max(10, Math.round(em * scale)), seq: p.seq, _c: ctr(p), _box: [p.x0, p.y0, p.x1, p.y1], ...(p._rot ? { rot: Math.round((p._rot.a * 180) / Math.PI) } : {}) });
@@ -678,17 +680,18 @@ function shapeOf(p, M, scale, fc, noline) {
   if (noline) base.noline = true;
   // 楕円（ベジエ4本）
   if (/^MCCCCZ?$/.test(ops)) {
-    const P = [p.path[0].slice(1, 3), ...p.path.slice(1, 5).map((c) => c.slice(5, 7))].slice(0, 4).map(M);
-    const cx = (P[0][0] + P[1][0] + P[2][0] + P[3][0]) / 4, cy = (P[0][1] + P[1][1] + P[2][1] + P[3][1]) / 4;
-    const ax = (P[0][0] - P[2][0]) / 2, ay = (P[0][1] - P[2][1]) / 2, bx = (P[1][0] - P[3][0]) / 2, by = (P[1][1] - P[3][1]) / 2;
-    const rx = Math.hypot(ax, ay), ry = Math.hypot(bx, by);
-    // 本当に楕円か確かめる（三日月のように、4本の曲線でも楕円でない形は、下で輪郭どおりの囲みにする）
-    const ca = Math.atan2(ay, ax), cc = Math.cos(-ca), ss = Math.sin(-ca);
-    const onEllipse = subpaths(p.path, 8).every((q) => q.pts.every((pt) => {
-      const [X, Y] = M(pt), dx = X - cx, dy = Y - cy, u = dx * cc - dy * ss, v = dx * ss + dy * cc;
-      return Math.abs(Math.hypot(u / rx, v / ry) - 1) < 0.12;
-    }));
-    if (onEllipse && rx > 2 && ry > 2) return { t: 'ellipse', x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10, rx: Math.round(rx * 10) / 10, ry: Math.round(ry * 10) / 10, rot: Math.round((Math.atan2(ay, ax) * 180) / Math.PI * 10) / 10, ...base };
+    const e = ellipseFit(p.path, M);
+    if (e) return { t: 'ellipse', x: R1(e.cx), y: R1(e.cy), rx: R1(e.rx), ry: R1(e.ry), rot: R1(e.rot), ...base };
+  }
+  // 輪（ドーナツ）：同じ中心の楕円2つ（外と内）。内側は穴（hole：輪の太さ）
+  if (/^MC{4,6}Z?MC{4,6}Z?$/.test(ops)) {
+    const k = p.path.findIndex((c, i) => i > 0 && c[0] === 'M');
+    const o = ellipseFit(p.path.slice(0, k), M), n = ellipseFit(p.path.slice(k), M);
+    const [out, inn] = o && n && o.rx * o.ry >= n.rx * n.ry ? [o, n] : [n, o];
+    if (out && inn && Math.hypot(out.cx - inn.cx, out.cy - inn.cy) < Math.max(2, out.rx * 0.05)) {
+      const hole = ((out.rx - inn.rx) + (out.ry - inn.ry)) / 2;
+      if (hole > 1 && hole < Math.min(out.rx, out.ry) * 0.95) return { t: 'ellipse', x: R1(out.cx), y: R1(out.cy), rx: R1(out.rx), ry: R1(out.ry), rot: R1(out.rot), hole: R1(hole), ...base };
+    }
   }
   const sp = subpaths(p.path, 8);
   if (!sp.length) return null;
@@ -707,6 +710,45 @@ function shapeOf(p, M, scale, fc, noline) {
   if ((main.closed || nearlyClosed) && pts.length >= 3) return blockArrowOf(pts) || { t: 'blob', sharp: true, pts, ...base };
   if (pts.length >= 2) { const s = { t: 'line', pts, ...base }; delete s.fill; delete s.noline; return s; }
   return null;
+}
+const R1 = (v) => Math.round(v * 10) / 10;
+// 4本のベジエで描いた楕円の中心・半径・傾き（楕円でなければ null。三日月のように、4本の曲線でも楕円でない形もある）
+function ellipseFit(path, M) {
+  const nC = path.filter((c) => c[0] === 'C').length;
+  let cx, cy, rx, ry, ca;
+  if (nC === 4) {
+    const P = [path[0].slice(1, 3), ...path.slice(1, 5).map((c) => c.slice(5, 7))].slice(0, 4).map(M);
+    cx = (P[0][0] + P[1][0] + P[2][0] + P[3][0]) / 4; cy = (P[0][1] + P[1][1] + P[2][1] + P[3][1]) / 4;
+    const ax = (P[0][0] - P[2][0]) / 2, ay = (P[0][1] - P[2][1]) / 2, bx = (P[1][0] - P[3][0]) / 2, by = (P[1][1] - P[3][1]) / 2;
+    rx = Math.hypot(ax, ay); ry = Math.hypot(bx, by); ca = Math.atan2(ay, ax);
+  } else {
+    // 曲線が5本・6本のとき（弧の分け方が違う）：点の広がりの向きから軸を決める
+    const pts = subpaths(path, 8).flatMap((q) => q.pts).map(M);
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    cx = (Math.min(...xs) + Math.max(...xs)) / 2; cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (const [x, y] of pts) { sxx += (x - cx) ** 2; syy += (y - cy) ** 2; sxy += (x - cx) * (y - cy); }
+    ca = Math.abs(sxy) < 1e-9 * (sxx + syy) ? (sxx >= syy ? 0 : Math.PI / 2) : 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    const u = pts.map(([x, y]) => Math.abs((x - cx) * Math.cos(ca) + (y - cy) * Math.sin(ca))), v = pts.map(([x, y]) => Math.abs(-(x - cx) * Math.sin(ca) + (y - cy) * Math.cos(ca)));
+    rx = Math.max(...u); ry = Math.max(...v);
+    // 中心は、回した向きで見た両端の真ん中
+    const pu = pts.map(([x, y]) => (x - cx) * Math.cos(ca) + (y - cy) * Math.sin(ca)), pv = pts.map(([x, y]) => -(x - cx) * Math.sin(ca) + (y - cy) * Math.cos(ca));
+    const mu = (Math.min(...pu) + Math.max(...pu)) / 2, mv = (Math.min(...pv) + Math.max(...pv)) / 2;
+    cx += mu * Math.cos(ca) - mv * Math.sin(ca); cy += mu * Math.sin(ca) + mv * Math.cos(ca);
+    rx = (Math.max(...pu) - Math.min(...pu)) / 2; ry = (Math.max(...pv) - Math.min(...pv)) / 2;
+    // ほぼ円なら、向きは決まらないので、傾けずに枠の大きさで
+    if (Math.abs(rx - ry) < Math.max(rx, ry) * 0.05) {
+      ca = 0; cx = (Math.min(...xs) + Math.max(...xs)) / 2; cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      rx = (Math.max(...xs) - Math.min(...xs)) / 2; ry = (Math.max(...ys) - Math.min(...ys)) / 2;
+    }
+  }
+  const cc = Math.cos(-ca), ss = Math.sin(-ca);
+  const onEllipse = subpaths(path, 8).every((q) => q.pts.every((pt) => {
+    const [X, Y] = M(pt), dx = X - cx, dy = Y - cy, u = dx * cc - dy * ss, v = dx * ss + dy * cc;
+    return Math.abs(Math.hypot(u / rx, v / ry) - 1) < 0.12;
+  }));
+  if (!onEllipse || rx <= 2 || ry <= 2) return null;
+  return { cx, cy, rx, ry, rot: (ca * 180) / Math.PI };
 }
 function dedupe(pts) {
   const out = [];
