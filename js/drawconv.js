@@ -388,10 +388,12 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
   const pool = [...new Set([...String(chars || '').normalize('NFKC'), ...COMMON, ...KANA, ...ASCII])].filter((ch) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9ー々]/u.test(ch));
   // 図形描画を PDF でも取り出せたときは、PDF の中の本当の文字を使う（形から読むと、アニ→アユのように間違えることがある）
   const claimed = new Set();
+  // 丸付き数字（①〜㊿）は人の番号。近くの文字（「玉座」など）の一部にしない
+  const CIRCLED_RE = /^[\u2460-\u2473\u3251-\u325f\u32b1-\u32bf]+$/;
   // 文字は、まず真ん中が形の枠の中にあるものをその形に、残りを枠のまわり（3pt）にある形に割り当てる
   // （「ド」と「B」が別の形で間が狭いとき、「ド」の形が隣の「B」まで取らないように）
   const grab = (p, m) => {
-    const gs = (page.texts || []).filter((g) => !claimed.has(g) && g.x + g.w / 2 >= p.x0 - m && g.x + g.w / 2 <= p.x1 + m && g.y - g.size * 0.35 >= p.y0 - m && g.y - g.size * 0.35 <= p.y1 + m);
+    const gs = (page.texts || []).filter((g) => !claimed.has(g) && !CIRCLED_RE.test(g.text) && g.x + g.w / 2 >= p.x0 - m && g.x + g.w / 2 <= p.x1 + m && g.y - g.size * 0.35 >= p.y0 - m && g.y - g.size * 0.35 <= p.y1 + m);
     for (const g of gs) claimed.add(g);
     return gs;
   };
