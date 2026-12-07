@@ -73,6 +73,7 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
   const shapes = {};
   const roleVis = {};
   const shown = new Set();
+  const byRole = new Set();
   let k = 0;
   const base = Date.now();
   // その人の役の表記。メンバーの役に表記がなければ、役の一覧の表記（図に出るキャラ名と同じ）
@@ -115,8 +116,8 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
       }
       if (c) { o.cid = c.id; delete o.no; } else if (role) {
         o.rid = role.id; delete o.no; delete o.label;
-        // その役のメンバー（役者）がいれば、その人のキャラ名は出す（同じ人がほかに番号で置いてあっても、隠さない）
-        for (const m of nums) (m.roles || []).forEach((r, i) => { if (roleLink(r, roleList) === role) { if (i === 0) shown.add(m.id); else roleVis[`${m.id}_${i}`] = true; } });
+        // その役のメンバー（役者）の表示の設定は決めない。決めないと、役で置いた人にはキャラ名が出て、番号で置いた同じ人には出ない
+        for (const m of nums) (m.roles || []).forEach((r) => { if (roleLink(r, roleList) === role) byRole.add(m.id); });
       } else if (!s.no) delete o.no;
     }
     shapes[id] = o;
@@ -125,7 +126,7 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
   for (const s of Object.values(shapes)) {
     if (s.t !== 'person' || !s.cid) continue;
     const c = nums.find((x) => x.id === s.cid);
-    if (labelOf(c)) roleVis[`${c.id}_0`] = shown.has(c.id);
+    if (labelOf(c) && (shown.has(c.id) || !byRole.has(c.id))) roleVis[`${c.id}_0`] = shown.has(c.id);
   }
   return { shapes, roleVis };
 }
