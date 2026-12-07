@@ -420,6 +420,8 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
   for (const p of textPaths) {
     used.add(p);
     const real = reals.get(p);
+    // PDF の文字があるのに、この形には1字も来なかった：隣の形がこの形の字も取っている（PDF と図の字の幅のずれ）。形から読み直すと同じ字が2回出るので、読まない
+    if (!real && page.texts && page.texts.length && page.texts.some((g) => claimed.has(g) && g.x < p.x1 && g.x + g.w > p.x0 && g.y - g.size * 0.8 < p.y1 && g.y > p.y0)) continue;
     const q = p._rot ? p._rot.q : p;
     const sp = subpaths(q.path);
     // 行に分ける（縦にはっきり空いているところで分ける。「森」のように上下に分かれた字は分けない）
