@@ -831,6 +831,8 @@ body.is-show { overflow: hidden; }
 .item-grip { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--muted); }
 .item-grip:active { cursor: grabbing; }
 .item { transition: transform .15s; }
+.track.dragging { transition: none; position: relative; z-index: 5; background: #fff; box-shadow: 0 8px 24px rgba(30, 25, 60, .18); border-radius: 8px; }
+.track-grip { margin-left: -8px; margin-right: -6px; }
 .item.dragging { transition: none; position: relative; z-index: 5; background: #fff; box-shadow: 0 8px 24px rgba(30, 25, 60, .18); border-radius: 8px; }
 @media (max-width: 640px) { .item-grip { min-width: 40px; min-height: 36px; } }
 

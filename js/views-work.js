@@ -35,6 +35,57 @@ async function swapOrder(w, col, list, i, dir) {
   await db.batch(a.map((x, k) => ({ op: 'update', path: P.doc(w, col, x.id), data: { order: k + 1 } })));
 }
 
+// トラックをドラッグして、同じ話の中で順番を変える（つまみを押したまま上下に動かす）
+function startTrackDrag(e, w, ts, i) {
+  e.preventDefault();
+  e.stopPropagation();
+  const el = e.target.closest('.track');
+  const box = el && el.parentElement;
+  if (!box) return;
+  const els = [...box.children].filter((x) => x.classList.contains('track'));
+  if (els.length < 2) return;
+  const rects = els.map((x) => x.getBoundingClientRect());
+  const myH = rects[i].height;
+  const startY = e.clientY;
+  let to = i;
+  el.classList.add('dragging');
+  try { e.target.setPointerCapture(e.pointerId); } catch (er) { /* noop */ }
+  const move = (ev) => {
+    const dy = ev.clientY - startY;
+    el.style.transform = `translateY(${dy}px)`;
+    const mid = rects[i].top + rects[i].height / 2 + dy;
+    to = i;
+    for (let k = 0; k < els.length; k++) {
+      const c = rects[k].top + rects[k].height / 2;
+      if (k > i && mid > c) to = k;
+      if (k < i && mid < c && to === i) to = k;
+    }
+    els.forEach((x, k) => {
+      if (k === i) return;
+      const shift = i < to && k > i && k <= to ? -myH : i > to && k < i && k >= to ? myH : 0;
+      x.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+    if (ev.clientY < 80) window.scrollBy(0, -10);
+    else if (ev.clientY > window.innerHeight - 60) window.scrollBy(0, 10);
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    el.classList.remove('dragging');
+    els.forEach((x) => { x.style.transition = 'none'; x.style.transform = ''; });
+    setTimeout(() => els.forEach((x) => { x.style.transition = ''; }), 300);
+    if (to === i) return;
+    const a = ts.slice();
+    const [m] = a.splice(i, 1);
+    a.splice(to, 0, m);
+    db.batch(a.map((x, k) => ({ op: 'update', path: P.doc(w, 'tracks', x.id), data: { order: k + 1 } })));
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
 function Menu(items) {
   return h('details', { class: 'kebab' },
     h('summary', { title: 'その他の操作', 'aria-label': 'その他の操作' }, icon('more')),
@@ -121,6 +172,11 @@ export function WorkView() {
             key: t.id, class: 'track' + (here.length ? ' has-pres' : '') + (open ? ' openable' : ''),
             onclick: (e) => { if (open && !e.target.closest('.track-actions, a, button, select')) go(open); },
           },
+            edit && ts.length > 1 ? h('button', {
+              class: 'icon-btn item-grip track-grip', title: 'ドラッグして、トラックの順番を変える', 'aria-label': `「${t.title}」を動かす（上下の矢印キーでも動かせます）`,
+              onpointerdown: (e) => startTrackDrag(e, w, ts, k),
+              onkeydown: (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); swapOrder(w, 'tracks', ts, k, e.key === 'ArrowUp' ? -1 : 1); } },
+            }, icon('grip', 18)) : null,
             h('a', { class: 'track-main', href: open || '#' },
               h('div', { class: 'track-title' }, t.title, latest ? h('span', { class: 'badge' }, draftName(latest)) : null),
               h('div', { class: 'muted small' },
