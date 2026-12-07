@@ -104,6 +104,15 @@ export function parseSlidesClip(raw) {
   return out;
 }
 
+// 丸付き数字（①〜⑳、㉑〜㉟、㊱〜㊿）→ 番号の文字列。丸付き数字1つだけでなければ ''
+function circledNo(t) {
+  if ([...t].length !== 1) return '';
+  const c = t.codePointAt(0);
+  if (c >= 0x2460 && c <= 0x2473) return String(c - 0x2460 + 1);
+  if (c >= 0x3251 && c <= 0x325f) return String(c - 0x3251 + 21);
+  if (c >= 0x32b1 && c <= 0x32bf) return String(c - 0x32b1 + 36);
+  return '';
+}
 const base0 = (s) => ({ ...(s.fill ? { fill: areaFill(s.fill) } : {}), ...(s.line ? {} : { noline: true }) });
 
 // 図形の並び → 舞台の図形（at を中心に置く）。人の大きさを図解メーカーの人にそろえる
@@ -124,8 +133,27 @@ export function slidesToShapes(list, at) {
   const X = (v) => Math.round((ox + v * k) * 10) / 10, Y = (v) => Math.round((oy + v * k) * 10) / 10;
   const out = [];
   let seq = 0;
+  // 丸付き数字（①〜㊿）だけの文字（テキストボックスなど）は、その番号の人。そのまわりの円は、その人の黒い円
+  const numOf = (s) => (KIND[s.kind] === 'text' || KIND[s.kind] === 'rect' || !KIND[s.kind]) && !s.fill ? circledNo(s.text.trim()) : '';
+  const numbered = list.filter((s) => numOf(s));
+  const ringOf = new Map();
+  for (const s of list) {
+    if (!isCircle(s) || s.text.trim()) continue;
+    const r = (Math.abs(s.w) + Math.abs(s.h)) / 4;
+    const inside = numbered.filter((n) => Math.hypot(n.cx - s.cx, n.cy - s.cy) < r);
+    if (inside.length === 1) ringOf.set(s, inside[0]);
+  }
+  const ringed = new Set(ringOf.values());
   for (const s of list) {
     const t = s.text.trim();
+    if (ringOf.has(s)) continue;
+    const no = numOf(s);
+    if (no) {
+      const c = [...ringOf.entries()].find(([, n]) => n === s);
+      const at = c ? c[0] : s; // 黒い円があれば、その円の真ん中に
+      out.push({ t: 'person', x: Math.round(X(at.cx)), y: Math.round(Y(at.cy)), no, ...(ringed.has(s) ? { ring: true } : {}), seq: seq++ });
+      continue;
+    }
     if (isPerson(s)) {
       const p = { t: 'person', x: Math.round(X(s.cx)), y: Math.round(Y(s.cy)), no: '', ring: true, seq: seq++ };
       if (s.fill) { const v = gray(s.fill); if (v < 0.3) p.fill = 'black'; else if (v < 0.88) p.fill = 'gray'; }
