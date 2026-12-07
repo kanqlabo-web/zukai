@@ -144,7 +144,7 @@ export function slidesToShapes(list, at) {
   const numbered = list.filter((s) => numOf(s));
   const ringOf = new Map();
   for (const s of list) {
-    if (!isCircle(s) || s.text.trim()) continue;
+    if (!isCircle(s)) continue; // 名前（「ダル」など）を書いた円でも、数字が1つ重なっていれば、その人の黒い円と名前
     const r = (Math.abs(s.w) + Math.abs(s.h)) / 4;
     const inside = numbered.filter((n) => Math.hypot(n.cx - s.cx, n.cy - s.cy) < r);
     if (inside.length === 1) ringOf.set(s, inside[0]);
@@ -159,7 +159,8 @@ export function slidesToShapes(list, at) {
     if (no) {
       const c = [...ringOf.entries()].find(([, n]) => n === s);
       const at = c ? c[0] : s; // 黒い円があれば、その円の真ん中に
-      out.push({ t: 'person', x: Math.round(X(at.cx)), y: Math.round(Y(at.cy)), no, ...(ringed.has(s) ? { ring: true } : {}), seq: seq++ });
+      const name = c ? c[0].text.trim().replace(/\n/g, '') : '';
+      out.push({ t: 'person', x: Math.round(X(at.cx)), y: Math.round(Y(at.cy)), no, ...(ringed.has(s) ? { ring: true } : {}), ...(name ? { label: name } : {}), seq: seq++ });
       continue;
     }
     if (isPerson(s)) {
