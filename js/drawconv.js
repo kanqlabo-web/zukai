@@ -388,13 +388,18 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
   const pool = [...new Set([...String(chars || '').normalize('NFKC'), ...COMMON, ...KANA, ...ASCII])].filter((ch) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9ー々]/u.test(ch));
   // 図形描画を PDF でも取り出せたときは、PDF の中の本当の文字を使う（形から読むと、アニ→アユのように間違えることがある）
   const claimed = new Set();
-  const realText = (p) => {
-    const T = page.texts;
-    if (!T || !T.length) return null;
-    const m = 3;
-    let gs = T.filter((g) => !claimed.has(g) && g.x + g.w / 2 >= p.x0 - m && g.x + g.w / 2 <= p.x1 + m && g.y - g.size * 0.35 >= p.y0 - m && g.y - g.size * 0.35 <= p.y1 + m);
-    if (!gs.length) return null;
+  // 文字は、まず真ん中が形の枠の中にあるものをその形に、残りを枠のまわり（3pt）にある形に割り当てる
+  // （「ド」と「B」が別の形で間が狭いとき、「ド」の形が隣の「B」まで取らないように）
+  const grab = (p, m) => {
+    const gs = (page.texts || []).filter((g) => !claimed.has(g) && g.x + g.w / 2 >= p.x0 - m && g.x + g.w / 2 <= p.x1 + m && g.y - g.size * 0.35 >= p.y0 - m && g.y - g.size * 0.35 <= p.y1 + m);
     for (const g of gs) claimed.add(g);
+    return gs;
+  };
+  const got = new Map(textPaths.map((p) => [p, grab(p, 0)]));
+  for (const p of textPaths) got.get(p).push(...grab(p, 3));
+  const realText = (p) => {
+    let gs = got.get(p);
+    if (!gs || !gs.length) return null;
     // 斜めの文字：まっすぐに戻した位置で並べる
     if (p._rot) { const c = ctr(p); gs = gs.map((g) => { const [x, y] = rotPt([g.x, g.y], c, -p._rot.a); return { ...g, x, y }; }); }
     const lines = [];
