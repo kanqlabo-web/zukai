@@ -310,7 +310,10 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     if (persons.some((x) => Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) < x.d * 0.25)) continue;
     // 丸付き数字が円の中に1つだけ（真ん中からずれていても）：その人のまわりの黒い円。別の人にはしない
     const within = persons.filter((x) => !x.circle && !x.plain && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) + x.d * 0.25 <= d / 2);
-    if (within.length === 1 && d / within[0].d > 1.15 && d / within[0].d < 3 && gray(p.sc) < 0.6) {
+    // 2.4〜3 倍の円は、中に名前の文字（「ダル」など）がないときだけ（文字があれば、名前を書いた別の人）
+    const named = () => vis.some((q) => q !== p && !used.has(q) && q.fill && !q.stroke && !isRed(q.fc) && gray(q.fc) < 0.6 && !isCircle(q) && size(q) < d * 0.7 && Math.hypot(ctr(q)[0] - c[0], ctr(q)[1] - c[1]) < d * 0.35 && q.path.length > 6);
+    const k = within.length === 1 ? d / within[0].d : 0;
+    if (within.length === 1 && k > 1.15 && (k < 2.4 || (k < 3 && !named())) && gray(p.sc) < 0.6) {
       within[0].ring = true;
       used.add(p);
       const tw = vis.find((q) => q !== p && !used.has(q) && q.fill && isCircle(q) && Math.abs(size(q) - d) < 1.5 && Math.hypot(ctr(q)[0] - c[0], ctr(q)[1] - c[1]) < 1.5);
