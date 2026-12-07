@@ -114,6 +114,8 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
         // 役に表記があればそれを出す。表記がなければ、円の中に書いてあった文字（「グン」など）を残して出す
         if (c) { o.no = undefined; if (labelOf(c)) { delete o.label; shown.add(c.id); } }
       }
+      // 番号の人の円の中の名前が、その人の役の表記と同じなら、キャラ名の表示にする（二重に出さない）
+      if (c && s.no && s.label && norm(s.label) === norm(labelOf(c))) { delete o.label; shown.add(c.id); }
       if (c) { o.cid = c.id; delete o.no; } else if (role) {
         o.rid = role.id; delete o.no; delete o.label;
         // その役のメンバー（役者）の表示の設定は決めない。決めないと、役で置いた人にはキャラ名が出て、番号で置いた同じ人には出ない
