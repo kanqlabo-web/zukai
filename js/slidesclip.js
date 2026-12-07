@@ -16,12 +16,15 @@ export const SLIDES_TYPE = 'application/x-vnd.google-docs-drawings-object+wrappe
 const BASE = 120000;
 const SLIDE_W = 365760; // 16:9 のスライドの横幅（25 EMU 単位）
 const PERSON_D = 40; // 図解メーカーの人の直径
-const KIND = { 8: 'ellipse', 6: 'rect', 7: 'round', 98: 'tri', 108: 'text', 153: 'line', 4: 'free', 72: 'arrow', 45: 'arrow', 102: 'arrow', 24: 'arrow' };
+const KIND = { 8: 'ellipse', 6: 'rect', 7: 'round', 98: 'tri', 108: 'text', 153: 'line', 4: 'free', 72: 'arrow', 45: 'arrow', 102: 'arrow', 24: 'arrow', 44: 'arrow', 101: 'arrow' };
 // 太い矢印：もとの枠（0〜1）の中の中心線と、軸の太さ（枠の短い辺に対する割合）
 // 72 右矢印、45 左矢印吹き出し、102 U ターン矢印、24 曲線矢印（くるりと回る）
 const ARROWS = {
   72: { pts: [[0, 0.5], [1, 0.5]], w: 0.5 },
   45: { pts: [[1, 0.5], [0, 0.5]], w: 0.3 },
+  // 44 左矢印、101 上下矢印（両方向。図形描画の両方向の太い矢印）
+  44: { pts: [[1, 0.5], [0, 0.5]], w: 0.5 },
+  101: { pts: [[0.5, 1], [0.5, 0]], w: 0.5, both: true },
   102: { pts: [[0.17, 1], [0.17, 0.4], [0.3, 0.12], [0.5, 0.05], [0.7, 0.12], [0.8, 0.4], [0.8, 0.9]], w: 0.25, smooth: true, preset: 'uturnArrow' },
   24: { pts: [[0.95, 0.1], [0.45, 0.08], [0.1, 0.25], [0.08, 0.5], [0.3, 0.75], [0.6, 0.8], [0.95, 0.75]], w: 0.18, smooth: true, preset: 'curvedRightArrow' },
 };
@@ -72,7 +75,10 @@ export function parseSlidesClip(raw) {
     for (let g = parent.get(s.id), guard = 0; g && guard < 20; g = parent.get(g), guard++) m = mulM(groups.get(g).m, m);
     const t = (texts.get(s.id) || []).sort((a, b) => a[0] - b[0]).map((v) => v[1]).join('').replace(/\n+$/, '');
     const P = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-    const [cx, cy] = P(BASE / 2, BASE / 2);
+    // 画像（形 3）：もとの大きさは属性 8・9（行列はそれを大きくする）。ほかの図形は 120000 四方
+    const img = s.kind === 3 && typeof s.props[8] === 'number' && typeof s.props[9] === 'number';
+    const bw = img ? s.props[8] : BASE, bh = img ? s.props[9] : BASE;
+    const [cx, cy] = P(bw / 2, bh / 2);
     // フリーハンド：点の並び（属性 12）。行列はそのまま点にかける
     let pts = null, closed = false;
     if (KIND[s.kind] === 'free' && Array.isArray(s.props[12])) {
@@ -94,7 +100,7 @@ export function parseSlidesClip(raw) {
     out.push({
       kind: s.kind, text: t, cx, cy, pts, closed, pt: sizes.get(s.id) || 0, arrow,
       head: hs && he ? 'both' : he ? 'end' : hs ? 'start' : 'none',
-      w: BASE * Math.hypot(m[0], m[1]), h: BASE * Math.hypot(m[2], m[3]),
+      w: bw * Math.hypot(m[0], m[1]), h: bh * Math.hypot(m[2], m[3]), img,
       rot: (Math.atan2(m[1], m[0]) * 180) / Math.PI,
       det: m[0] * m[3] - m[1] * m[2],
       fill: s.props[15] != null && s.props[14] !== 0 ? rgb(s.props[15]) : null,
@@ -147,6 +153,8 @@ export function slidesToShapes(list, at) {
   for (const s of list) {
     const t = s.text.trim();
     if (ringOf.has(s)) continue;
+    // 画像（舞台の枠の絵など）は置かない（大きさ・位置を合わせるのにだけ使う）
+    if (s.img) continue;
     const no = numOf(s);
     if (no) {
       const c = [...ringOf.entries()].find(([, n]) => n === s);
@@ -179,7 +187,8 @@ export function slidesToShapes(list, at) {
     if (kind === 'arrow' && s.pts) {
       const w = Math.max(6, Math.round(Math.min(Math.abs(s.w), Math.abs(s.h)) * k * s.arrow.w));
       const q = s.pts.map((v) => [X(v[0]), Y(v[1])]);
-      if (!s.arrow.smooth) out.push({ t: 'arrow', style: 'block', head: 'end', width: w, x1: q[0][0], y1: q[0][1], x2: q[1][0], y2: q[1][1], seq: seq++ });
+      if (s.arrow.both) out.push({ t: 'line', style: 'block', head: 'both', width: w, pts: q, seq: seq++ });
+      else if (!s.arrow.smooth) out.push({ t: 'arrow', style: 'block', head: 'end', width: w, x1: q[0][0], y1: q[0][1], x2: q[1][0], y2: q[1][1], seq: seq++ });
       else out.push({ t: 'line', style: 'block', head: 'end', width: w, mode: 'smooth', pts: q, seq: seq++ });
       continue;
     }
