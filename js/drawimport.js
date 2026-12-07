@@ -113,7 +113,11 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
         // 役に表記があればそれを出す。表記がなければ、円の中に書いてあった文字（「グン」など）を残して出す
         if (c) { o.no = undefined; if (labelOf(c)) { delete o.label; shown.add(c.id); } }
       }
-      if (c) { o.cid = c.id; delete o.no; } else if (role) { o.rid = role.id; delete o.no; delete o.label; } else if (!s.no) delete o.no;
+      if (c) { o.cid = c.id; delete o.no; } else if (role) {
+        o.rid = role.id; delete o.no; delete o.label;
+        // その役のメンバー（役者）がいれば、その人のキャラ名は出す（同じ人がほかに番号で置いてあっても、隠さない）
+        for (const m of nums) (m.roles || []).forEach((r, i) => { if (roleLink(r, roleList) === role) { if (i === 0) shown.add(m.id); else roleVis[`${m.id}_${i}`] = true; } });
+      } else if (!s.no) delete o.no;
     }
     shapes[id] = o;
   }
