@@ -110,7 +110,8 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
         const L = s.label.replace(/\s/g, '');
         c = nums.find((m) => (m.roles || []).some((r) => (r.label || '').replace(/\s/g, '') === L)) ||
           nums.find((m) => [m.name, ...(m.roles || []).map((r) => r.name)].some((v) => v && L.length >= 2 && String(v).replace(/\s/g, '').startsWith(L)));
-        if (c) { o.no = undefined; delete o.label; shown.add(c.id); }
+        // 役に表記があればそれを出す。表記がなければ、円の中に書いてあった文字（「グン」など）を残して出す
+        if (c) { o.no = undefined; if (labelOf(c)) { delete o.label; shown.add(c.id); } }
       }
       if (c) { o.cid = c.id; delete o.no; } else if (role) { o.rid = role.id; delete o.no; delete o.label; } else if (!s.no) delete o.no;
     }
