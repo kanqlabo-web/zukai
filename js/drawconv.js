@@ -307,19 +307,21 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     if (used.has(p) || !p.stroke || !isCircle(p) || isRed(p.sc)) continue;
     const d = size(p), c = ctr(p);
     if (d < 6 || d > 40) continue;
-    if (persons.some((x) => Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) < x.d * 0.25)) continue;
     // 丸付き数字が円の中に1つだけ（真ん中からずれていても）：その人のまわりの黒い円。別の人にはしない
     const within = persons.filter((x) => !x.circle && !x.plain && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) + x.d * 0.25 <= d / 2);
     const k = within.length === 1 ? d / within[0].d : 0;
-    if (within.length === 1 && k > 1.15 && k < 3 && gray(p.sc) < 0.6) {
+    // 数字の 3 倍より大きい円でも、中に名前（「ダル」など）を書いてあれば、その数字の人の円と名前
+    const named = () => vis.some((q) => q !== p && !used.has(q) && q.fill && !q.stroke && !isRed(q.fc) && gray(q.fc) < 0.6 && !isCircle(q) && size(q) < d * 0.7 && Math.hypot(ctr(q)[0] - c[0], ctr(q)[1] - c[1]) < d * 0.4 && q.path.length > 6);
+    if (within.length === 1 && k > 1.15 && (k < 3 || named()) && gray(p.sc) < 0.6) {
       within[0].ring = true;
       // 円の中に書いた名前（「ダル」など）は、その人の名前にする（円の中心と大きさを覚えておく）
       within[0].nc = c; within[0].nd = d;
       used.add(p);
       const tw = vis.find((q) => q !== p && !used.has(q) && q.fill && isCircle(q) && Math.abs(size(q) - d) < 1.5 && Math.hypot(ctr(q)[0] - c[0], ctr(q)[1] - c[1]) < 1.5);
-      if (tw) used.add(tw);
+      if (tw) { used.add(tw); if ((tw.fa ?? 1) > 0.05 && gray(tw.fc) < PERSON_WHITE) within[0].fill = gray(tw.fc) < 0.3 ? 'black' : 'gray'; }
       continue;
     }
+    if (persons.some((x) => Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) < x.d * 0.25)) continue;
     used.add(p);
     const twin = vis.find((q) => q !== p && !used.has(q) && q.fill && isCircle(q) && Math.abs(size(q) - d) < 1.5 && Math.hypot(ctr(q)[0] - c[0], ctr(q)[1] - c[1]) < 1.5);
     let fill = 'white';
