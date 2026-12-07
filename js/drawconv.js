@@ -1041,7 +1041,7 @@ export function svgToPage(svg, pdf = null) {
     const a = it.a, m = mulM(it.m, parseTransform(a.transform));
     const x = +a.x || 0, y = +a.y || 0, w = +a.width || 0, hh = +a.height || 0;
     const xs = [x, x + w].map((v) => m[0] * v + m[4]), ys = [y, y + hh].map((v) => m[3] * v + m[5]);
-    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), href: a['xlink:href'] || a.href || '' };
+    return { it, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), href: a['xlink:href'] || a.href || '' };
   }).sort((p, q) => (q.x1 - q.x0) * (q.y1 - q.y0) - (p.x1 - p.x0) * (p.y1 - p.y0));
   const bg = imgs.find((im) => (im.x1 - im.x0) / Math.max(1, im.y1 - im.y0) > 1.8);
   const vb = (/viewBox="([^"]+)"/.exec(svg) || [])[1];
@@ -1051,7 +1051,14 @@ export function svgToPage(svg, pdf = null) {
   const S = [k, 0, 0, k, -frameBox.x0 * k, -frameBox.y0 * k];
   const paths = [];
   let seq = 0;
-  for (const it of items) {
+  // 絵（舞台の枠の画像など）の後ろに隠れた図形は、図形描画でも見えないので取り込まない
+  //（古い図の上に枠の絵をもう1枚重ねて描き直した図がある）
+  const covers = items.map((it, i) => ({ it, i })).filter(({ it }) => it.kind === 'image').map(({ it, i }) => {
+    const im = imgs.find((q) => q.it === it);
+    return { i, x0: im.x0 * k - frameBox.x0 * k, x1: im.x1 * k - frameBox.x0 * k, y0: im.y0 * k - frameBox.y0 * k, y1: im.y1 * k - frameBox.y0 * k };
+  });
+  for (let ii = 0; ii < items.length; ii++) {
+    const it = items[ii];
     if (it.kind !== 'path') continue;
     const a = it.a;
     const M = mulM(S, mulM(it.m, parseTransform(a.transform)));
@@ -1063,6 +1070,8 @@ export function svgToPage(svg, pdf = null) {
     const xs = [], ys = [];
     for (const c of path) for (let j = 1; j < c.length; j += 2) { xs.push(c[j]); ys.push(c[j + 1]); }
     const sc = Math.sqrt(Math.abs(M[0] * M[3] - M[1] * M[2]));
+    const bx = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    if (covers.some((c) => c.i > ii && bx[0] >= c.x0 - 0.5 && bx[1] <= c.x1 + 0.5 && bx[2] >= c.y0 - 0.5 && bx[3] <= c.y1 + 0.5)) continue;
     paths.push({
       seq: seq++, path, fill: !!fill, stroke: !!stroke, eo: a['fill-rule'] === 'evenodd',
       fa: fill ? (a['fill-opacity'] != null ? +a['fill-opacity'] : 1) : 0, sa: stroke ? (a['stroke-opacity'] != null ? +a['stroke-opacity'] : 1) : 0,
