@@ -298,7 +298,7 @@ export function shapeNode(s, { selected = false, interactive = false, idx = null
       mark = [h('circle', { r: ri, fill: 'none', stroke: NUM, 'stroke-width': 1.6 }),
         h('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central', y: 0.5, fill: NUM, 'font-size': fs.toFixed(1), 'font-family': FONT }, label)];
     }
-    const ring = s.ring || !label;
+    const ring = s.ring || !label || (s.rid && !s.cid); // 役で置いた人は、いつも黒い円
     // 役で置いた人は、役が決まればそのメンバーとして（閲覧モードで、メンバーで置いた図からもすべって動く）
     const pc = s.rid && !s.cid ? personCast(s, idx) : null;
     return h('g', { ...common, 'data-pk': s.cid ? 'c' + s.cid : pc ? 'c' + pc.id : s.rid ? 'r' + s.rid : s.no ? 'n' + s.no : 'i' + s.id, transform: `translate(${s.x},${s.y})` },
@@ -586,7 +586,7 @@ export function layoutLabels(list, idx, roleVis = {}, interactive = false) {
       // この図だけの役名（モブなど）があれば、メンバーの役の代わりにそれを出す
       const parts = c && s.sceneRole ? [s.sceneRole] : c ? rolesOf(c).map((r, i) => (r.label && roleVisible(roleVis, c.id, i, s.ring) ? r.label : '')) : [];
       // 役で置いた人：その役の名前だけ（役が決まっていれば、メンバーの図ごとの表示・非表示に従う）
-      if (pr && (!pr.c || roleVisible(roleVis, pr.c.id, pr.i, s.ring, true))) parts.push(roleShort(pr.role, pr.c && pr.c.roles[pr.i]));
+      if (pr) parts.push(roleShort(pr.role, pr.c && pr.c.roles[pr.i])); // 役で置いた人は、いつも役名を出す
       if (s.label && !pr) parts.push(s.label); // 役で置いた人は役名だけ（前に付いていた書き添えは出さない）
       const text = parts.filter(Boolean).join('・');
       if (!text) continue;
