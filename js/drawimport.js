@@ -128,8 +128,10 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
   }
   // 役の表記がある人：図にキャラ名が書いてあった人だけ表示
   for (const s of Object.values(shapes)) {
-    if (s.t !== 'person' || !s.cid) continue;
-    const c = nums.find((x) => x.id === s.cid);
+    // 番号で置いた人も同じ（決めないと、黒い円の人は既定でキャラ名が出てしまう）
+    if (s.t !== 'person' || (!s.cid && !s.no)) continue;
+    const c = s.cid ? nums.find((x) => x.id === s.cid) : byNo[s.no];
+    if (!c) continue;
     if (labelOf(c) && (shown.has(c.id) || !byRole.has(c.id))) roleVis[`${c.id}_0`] = shown.has(c.id);
   }
   // 図の編集と同じ仕上げ：袖・舞台下の四角（マイク）に入った人は番号順に並べる
