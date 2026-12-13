@@ -99,3 +99,20 @@ export function castLabel(c) {
   const r = roleText(c);
   return `${c.no} ${c.name}${r ? '（' + r + '）' : ''}`;
 }
+
+// 同じ人（同じメンバー、役者未定の同じ役）が図に2人以上いるか。[{ text: '3 もえ', n: 2 }]
+export function duplicatePersons(shapes, idx) {
+  const groups = new Map();
+  for (const s of Object.values(shapes || {})) {
+    if (!s || s.t !== 'person') continue;
+    const c = personCast(s, idx);
+    let key = null, text = '';
+    if (c && c.id) { key = 'c' + c.id; text = `${c.no} ${c.name || ''}`.trim(); }
+    else if (s.rid && idx && idx.roleById && idx.roleById[s.rid]) { const r = idx.roleById[s.rid]; key = 'r' + s.rid; text = r.name || r.label || '役'; }
+    if (!key) continue;
+    const g = groups.get(key) || { text, n: 0 };
+    g.n++;
+    groups.set(key, g);
+  }
+  return [...groups.values()].filter((g) => g.n > 1);
+}

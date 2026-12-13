@@ -18,7 +18,7 @@ import { importDocComments, commentReport } from './doccomments.js';
 import { docIdOf } from './gdrive.js';
 import { CHANGELOG_URL } from './version.js';
 import { canEdit } from './access.js';
-import { workIndex } from './cast.js';
+import { workIndex, duplicatePersons } from './cast.js';
 import { resolveAnchor } from './script.js';
 import { others, NameTags, ringStyle } from './presence.js';
 import { RichEdit, runSpan, shiftMarks, lastRichEditor, applyToSelection, TEXT_COLORS, BG_COLORS, readEditor, selectionIn, setSelectionIn, attrsOf, marksOf, runsOf, markStyle } from './richtext.js';
@@ -901,6 +901,7 @@ function ItemView(w, d, b, it, i, items, rows) {
         })(),
         h('span', { class: 'thumb-hint' }, '編集')),
       g ? OverCount(g.shapes) : null,
+      g ? DupNote(g.shapes) : null,
       bar([
         h('button', { class: 'btn tiny', onclick: () => openEditor(w, it.refId) }, '編集'),
         h('button', { class: 'btn tiny', onclick: () => duplicateDiagram(w, d, b, it) }, '複製して下に追加'),
@@ -1168,6 +1169,13 @@ function OverCount(shapes) {
   const n = Object.values(shapes || {}).filter((s) => s && s.t === 'person').length;
   if (!members || n <= members) return null;
   return h('div', { class: 'over-note' }, `舞台の人がメンバーより${n - members}人多くなっています（${n}／${members}）`);
+}
+
+// 同じ人が図に2人以上いるときの警告（赤字）
+function DupNote(shapes) {
+  const d = duplicatePersons(shapes, workIndex(S.d.work));
+  if (!d.length) return null;
+  return h('div', { class: 'over-note dup-note' }, `同じ人が図に2人以上います：${d.map((x) => `${x.text}（${x.n}人）`).join('、')}`);
 }
 
 // 稿を削除する（その稿しかないときは、トラックごと削除）

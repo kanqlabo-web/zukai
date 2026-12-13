@@ -10,7 +10,7 @@ import { shapesFromClipboard, MARK } from './clippaste.js';
 import { W, H, stageFrame, StageSVG, shapeNode, sortShapes, moveShape, shapeCenter, shapeBBox, simplify, LAYER, layoutLabels, isRegion, isFillable, canName, insideShape, linePoints } from './stage.js';
 import { PRESET_NAMES } from './preset.js';
 import { fillWeight, pointsFor } from './fill.js';
-import { workIndex, roleListOf, personCast, personNo, personRole, roleShort, rolesOf, roleText, roleVisible, roleKey } from './cast.js';
+import { duplicatePersons, workIndex, roleListOf, personCast, personNo, personRole, roleShort, rolesOf, roleText, roleVisible, roleKey } from './cast.js';
 import { isDialogOpen } from './dialog.js';
 import { UndoButtons, undoAll, redoAll } from './undo.js';
 import { icon } from './icons.js';
@@ -2094,6 +2094,16 @@ function CountChip(shapes, ix) {
   }, `人が${persons.length - members}人多い（${persons.length}／${members}）`);
 }
 
+// 同じ人が図に2人以上いるときの警告（赤字）
+function DupChip(shapes, ix) {
+  const d = duplicatePersons(shapes, ix);
+  if (!d.length) return null;
+  return h('span', {
+    class: 'count-chip dup-chip',
+    title: '同じ人が2人以上います：' + d.map((x) => `${x.text}（${x.n}人）`).join('、'),
+  }, `同じ人が2人：${d.map((x) => x.text + (x.n > 2 ? `（${x.n}人）` : '')).join('、')}`);
+}
+
 // ほかの人がこの図で選んでいる図形に、その人の色の枠と名前を出す
 function presBox(s) {
   if (s.t === 'person') { const r = (s.r || 20) + 4; return [s.x - r, s.y - r, s.x + r, s.y + r]; }
@@ -2565,6 +2575,7 @@ export function EditorView() {
         MenuBar('editor', editorMenus(setTool, zoomIn, zoomOut), draw)),
       here.length ? h('div', { class: 'pres-tags in-editor', title: 'この図を開いている人' }, here.map((p) => h('span', { key: p.pid, class: 'pres-tag', style: { background: colorOf(p.email) } }, p.name))) : null,
       CountChip(shapes, ix),
+      DupChip(shapes, ix),
       h('button', { class: 'btn ed-show', title: 'この図から閲覧モードで見る', 'aria-label': '閲覧モード', onclick: openShow },
         h('svg', { class: 'ico', viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linejoin': 'round' },
           h('rect', { x: 3, y: 4, width: 18, height: 13, rx: 1.5 }), h('path', { d: 'M10 8.2v5.6l4.6-2.8z', fill: 'currentColor' }), h('path', { d: 'M8 21h8M12 17v4' })),

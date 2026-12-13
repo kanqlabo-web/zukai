@@ -851,3 +851,6 @@ a.tlink { color: #1155cc; text-decoration: underline; word-break: break-all; }
 .doc .item-row { display: flex; align-items: flex-start; gap: 2%; flex-wrap: wrap; }
 .doc .item-row > .item.image { flex: 0 0 auto; min-width: 60px; }
 .cast-edit.role-list .who-sel { max-width: 180px; padding: 4px 6px; font-size: 13px; }
+/* 同じ人が2人以上いるときの警告（赤字） */
+.count-chip.dup-chip { color: #c5221f; background: #fce8e6; border-color: #f4b4ae; font-weight: 600; }
+.over-note.dup-note { color: #c5221f; font-weight: 600; }
