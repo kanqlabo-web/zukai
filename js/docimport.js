@@ -204,6 +204,9 @@ function buildTrack(t) {
     for (const it of row.left) if (it.type === 'p') lines.push(...it.text.split('\n'));
     while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
     while (lines.length && !lines[0].trim()) lines.shift();
+    // 図と位置を合わせるために入れた空行が続いているところは、空行1つにする
+    for (let i = lines.length - 1; i > 0; i--) if (!lines[i].trim() && !lines[i - 1].trim()) lines.splice(i, 1);
+    for (let i = 0; i < lines.length; i++) if (!lines[i].trim()) lines[i] = '';
     const rowStart = script.length + (script && lines.length ? 1 : 0);
     if (lines.length) script += (script ? '\n' : '') + lines.join('\n');
     const rowEnd = script.length;
