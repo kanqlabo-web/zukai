@@ -112,12 +112,12 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
       // そうでなければ：メンバー一覧の表記・役名・名前と同じ（またはその頭）なら、その人
       if (!c && !role && s.label) {
         const L = s.label.replace(/\s/g, '');
-        // 番号でもう図にいる人は選ばない（同じ人が2人になり、番号の人にも名前が付いてしまう）
-        const free = nums.filter((m) => !placedNos.has(String(m.no)));
-        c = free.find((m) => (m.roles || []).some((r) => (r.label || '').replace(/\s/g, '') === L)) ||
-          free.find((m) => [m.name, ...(m.roles || []).map((r) => r.name)].some((v) => v && L.length >= 2 && String(v).replace(/\s/g, '').startsWith(L)));
+        c = nums.find((m) => (m.roles || []).some((r) => (r.label || '').replace(/\s/g, '') === L)) ||
+          nums.find((m) => [m.name, ...(m.roles || []).map((r) => r.name)].some((v) => v && L.length >= 2 && String(v).replace(/\s/g, '').startsWith(L)));
         // 役に表記があればそれを出す。表記がなければ、円の中に書いてあった文字（「グン」など）を残して出す
-        if (c) { o.no = undefined; if (labelOf(c)) { delete o.label; shown.add(c.id); } }
+        // 同じ人が番号でも図にいるときは、キャラ名の表示（メンバーごと）にせず、この人にだけ名前を書く（番号の人に名前が付かないように）
+        if (c && placedNos.has(String(c.no))) { o.no = undefined; o.label = labelOf(c) || s.label; }
+        else if (c) { o.no = undefined; if (labelOf(c)) { delete o.label; shown.add(c.id); } }
       }
       // 番号の人の円の中の名前が、その人の役の表記と同じなら、キャラ名の表示にする（二重に出さない）
       if (c && s.no && s.label && norm(s.label) === norm(labelOf(c))) { delete o.label; shown.add(c.id); }
