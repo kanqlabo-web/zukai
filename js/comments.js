@@ -4,6 +4,7 @@
 //   at.k = 'script' … テマ友の s〜e 文字目（q はそのときの文字。文字がずれたら q を探し直す）
 //   at.k = 'note'   … 図解（b）の中の文章（it）の s〜e 文字目
 //   at.k = 'block'  … 図解（b）全体
+//   at.k = 'fig'    … 図解（b）の中の図・写真（it）。Googleドキュメントで図に付いたコメントを写したもの
 // コメントは「元に戻す」の履歴には入れない（Googleドキュメントと同じ）。
 import { h } from './vdom.js';
 import { db, DEL, newId } from './db.js';
@@ -71,6 +72,7 @@ export function locate(c) {
   if (at.k === 'script') return findQuote(scriptText(), at);
   if (at.k === 'note') return findQuote(noteText(at), at);
   if (at.k === 'block') return blockOf(at.b) ? [0, 0] : null;
+  if (at.k === 'fig') { const b = blockOf(at.b); return b && b.items && b.items[at.it] ? [0, 0] : null; }
   return null;
 }
 
@@ -89,7 +91,8 @@ function sorted(list) {
     const loc = locate(c);
     if (at.k === 'script') return [loc ? rowOfOffset(loc[0]) : 1e9, 0, loc ? loc[0] : 0, c.ts || 0];
     const bp = blockPos[at.b] || [1e9, 0];
-    return [bp[0], 1 + bp[1], at.k === 'note' && loc ? loc[0] : -1, c.ts || 0];
+    const fo = at.k === 'fig' ? ((((blockOf(at.b) || {}).items || {})[at.it] || {}).order || 0) * 1e6 : -1;
+    return [bp[0], 1 + bp[1], at.k === 'note' && loc ? loc[0] : fo, c.ts || 0];
   };
   const keys = new Map(list.map((c) => [c.id, key(c)]));
   return list.slice().sort((a, b) => {
@@ -209,7 +212,7 @@ async function remove(c, replyId) {
 function rangeOf(c) {
   const at = c.at || {};
   const loc = locate(c);
-  if (!loc || at.k === 'block') return null;
+  if (!loc || at.k === 'block' || at.k === 'fig') return null;
   let pts = null;
   if (at.k === 'script') pts = [scriptPoint(loc[0], false), scriptPoint(loc[1], true)];
   else {
@@ -237,6 +240,7 @@ function scriptPoint(off, isEnd) {
 }
 function targetEl(c) {
   const at = c.at || {};
+  if (at.k === 'fig') return document.querySelector(`[data-pblock="${CSS.escape(at.b)}"] [data-item="${CSS.escape(at.it)}"]`) || document.querySelector(`[data-pblock="${CSS.escape(at.b)}"]`);
   if (at.k === 'block' || at.k === 'note') return document.querySelector(`[data-pblock="${CSS.escape(at.b)}"]`);
   return null;
 }
@@ -368,6 +372,11 @@ function quoteOf(c) {
     const b = blockOf(at.b);
     return b ? `図解《${preview(b.cue || 'タイミングなし', 24)}》` : '（削除された図解）';
   }
+  if (at.k === 'fig') {
+    const b = blockOf(at.b);
+    const it = b && b.items && b.items[at.it];
+    return it ? `《${preview(b.cue || 'タイミングなし', 24)}》の${it.kind === 'image' ? '写真' : '図'}${it.caption ? '「' + preview(it.caption, 16) + '」' : ''}` : '（削除された図）';
+  }
   return at.q || '';
 }
 function Avatar(by) {
@@ -450,7 +459,7 @@ export function CommentsPanel() {
     h('strong', null, `コメント（未解決 ${open.length}件）`),
     h('button', { class: 'icon-btn', title: '閉じる', 'aria-label': 'コメントの一覧を閉じる', style: { marginLeft: 'auto' }, onclick: () => toggleComments(false) }, icon('close', 18)));
   const compose = m ? h('div', { key: '__new', 'data-cid': '__new', class: 'cmt-card on cmt-compose' },
-    h('div', { class: 'cmt-quote' }, preview(m.at.k === 'block' ? quoteOf({ at: m.at }) : m.at.q)),
+    h('div', { class: 'cmt-quote' }, preview(m.at.k === 'block' || m.at.k === 'fig' ? quoteOf({ at: m.at }) : m.at.q)),
     Who(me(), Date.now()),
     Box(m.text, (v) => { m.text = v; }, post, () => { C.compose = null; rerender(); }, 'コメントを書く（Ctrl+Enter で送信）', 'コメント')) : null;
   const empty = !m && !all.length ? h('div', { class: 'cmt-empty muted small' },
@@ -603,7 +612,7 @@ export function WorkCommentsPanel(canOpen) {
       key: c.id, class: 'cmt-card' + (c.done ? ' done' : '') + (canOpen ? '' : ' no-open'), title: canOpen ? 'このコメントの所を開く' : null,
       onclick: () => { if (canOpen) openCommentAfter(w, c.draftId, c.id); },
     },
-      h('div', { class: 'cmt-quote' }, preview(c.at && c.at.k === 'block' ? '図解全体' : (c.at && c.at.q) || '')),
+      h('div', { class: 'cmt-quote' }, preview(c.at && c.at.k === 'block' ? '図解全体' : c.at && c.at.k === 'fig' ? '図' : (c.at && c.at.q) || '')),
       c.done ? h('div', { class: 'cmt-resolved' }, `${(c.doneBy && c.doneBy.name) || ''}さんが解決にしました`) : null,
       Who(c.by, c.ts, c.edited),
       h('div', { class: 'cmt-text' }, c.text),

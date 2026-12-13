@@ -376,12 +376,20 @@ function relinkComments(w, oldBlocks, newBlocks, comments) {
   const ops = [];
   for (const cm of comments) {
     const at = cm.at || {};
-    if (at.k !== 'note' && at.k !== 'block') continue;
+    if (at.k !== 'note' && at.k !== 'block' && at.k !== 'fig') continue;
     const nb = map[at.b];
     let nat = null;
     if (nb && at.k === 'note' && at.q) {
       const e = Object.entries(nb.items).find(([, it]) => it.kind === 'text' && String(it.text || '').includes(at.q));
       if (e) { const s = e[1].text.indexOf(at.q); nat = { k: 'note', b: nb.id, it: e[0], s, e: s + at.q.length, q: at.q }; }
+    }
+    // 図に付けたコメント：新しい図解の同じ何枚目の図へ
+    if (!nat && nb && at.k === 'fig') {
+      const figs = (items) => Object.entries(items || {}).filter(([, it]) => it && (it.kind === 'diagram' || it.kind === 'image')).sort((x, y) => (x[1].order || 0) - (y[1].order || 0)).map(([id]) => id);
+      const ob = oldBlocks.find((x) => x.id === at.b);
+      const i = ob ? figs(ob.items).indexOf(at.it) : -1;
+      const nf = figs(nb.items);
+      if (i >= 0 && nf[i]) nat = { k: 'fig', b: nb.id, it: nf[i] };
     }
     if (!nat && nb) nat = { k: 'block', b: nb.id };
     // 同じタイミングが見つからない：文章のコメントなら、どこかの図解の文章にその文字があればそこへ

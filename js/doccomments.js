@@ -76,16 +76,25 @@ export async function fetchCommentContexts(docId, token) {
       // 図（図形描画・画像）に付けたコメント：その図の前にある文字（同じ表のマスの中）から、どの図解かを決める
       const fig = !!p.querySelector('img') && strip(p).trim().length < 2;
       let before = '';
+      let figNo = 0;
       if (fig) {
         try {
           const box = ref.closest('td') || doc.body;
           const rg = doc.createRange(); rg.setStart(box, 0); rg.setEndBefore(ref);
           const tmp = doc.createElement('div'); tmp.appendChild(rg.cloneContents());
           tmp.querySelectorAll('p, li, br').forEach((el) => el.append('\n'));
+          // タイミング（《…》）のあとの何枚目の図か（図解の中に図が2枚以上あるとき、その図に付けるため）
+          let n = 0;
+          const tw = doc.createTreeWalker(tmp, 5); // 要素と文字
+          for (let nd = tw.nextNode(); nd; nd = tw.nextNode()) {
+            if (nd.nodeType === 3 && /[《≪«]/.test(nd.data)) n = 0;
+            else if (nd.nodeType === 1 && nd.tagName === 'IMG') n++;
+          }
+          figNo = Math.max(0, n - 1);
           before = strip(tmp);
         } catch (e) { /* なし */ }
       }
-      out.push({ key: strip(bp).replace(/\s/g, ''), para: strip(p).trim(), fig, before });
+      out.push({ key: strip(bp).replace(/\s/g, ''), para: strip(p).trim(), fig, before, figNo });
     }
     return out;
   } catch (e) { console.warn('コメントの段落を読めませんでした', e); return []; }
@@ -106,7 +115,7 @@ export function placeOf(q0, drafts, para = '', fig = null) {
   const q = String(q0 || '').replace(BRACKETS, '').trim();
   // 図に付けたコメント：図の前の文字にある、いちばん近いタイミング（《…》）の図解へ。なければ、図の前の説明の文章がある図解へ
   if (fig && fig.fig) {
-    const hit = figBlock(drafts, fig.before || '');
+    const hit = figBlock(drafts, fig.before || '', fig.figNo || 0);
     if (hit) return hit;
   }
   // タイミングの行（《…》）に付けたコメントは、そのタイミングの図解に
@@ -150,21 +159,27 @@ export function placeOf(q0, drafts, para = '', fig = null) {
   return { draftId: first.draft.id, at: { k: 'block', b: blockOrder(first.blocks)[0].id }, lost: true };
 }
 
-function figBlock(drafts, before) {
+// 図解の中の n 枚目の図・写真に付ける（なければ図解全体）
+function figAt(draftId, b, n) {
+  const figs = Object.entries(b.items || {}).filter(([, it]) => it && (it.kind === 'diagram' || it.kind === 'image')).sort((x, y) => (x[1].order || 0) - (y[1].order || 0));
+  const f = figs[Math.min(n, figs.length - 1)];
+  return f ? { draftId, at: { k: 'fig', b: b.id, it: f[0] } } : { draftId, at: { k: 'block', b: b.id } };
+}
+function figBlock(drafts, before, n = 0) {
   const cues = [...String(before).matchAll(/[《≪«]\s*([^》≫»\n]*?)\s*[》≫»]/g)].map((m) => m[1]).filter((c) => norm(c));
   const cue = cues[cues.length - 1];
   if (cue) {
     for (const { draft, blocks } of drafts) {
       const bs = blockOrder(blocks);
       const b = bs.find((x) => norm(x.cue) === norm(cue)) || bs.find((x) => norm(x.cue) && (norm(x.cue).startsWith(norm(cue)) || norm(cue).startsWith(norm(x.cue))));
-      if (b) return { draftId: draft.id, at: { k: 'block', b: b.id } };
+      if (b) return figAt(draft.id, b, n);
     }
   }
   const lines = String(before).split('\n').map((l) => l.replace(/[●⚫⬤]/g, '').trim()).filter((l) => norm(l).length >= 3).reverse();
   for (const line of lines.slice(0, 4)) {
     for (const { draft, blocks } of drafts) {
       for (const b of blockOrder(blocks)) {
-        if (Object.values(b.items || {}).some((it) => it.kind === 'text' && findLoose(it.text, line))) return { draftId: draft.id, at: { k: 'block', b: b.id } };
+        if (Object.values(b.items || {}).some((it) => it.kind === 'text' && findLoose(it.text, line))) return figAt(draft.id, b, n);
       }
     }
   }
@@ -233,6 +248,11 @@ export async function importDocComments(w, docId, token, draftIds, by) {
       if (LOST.test(old.text || '')) {
         const pl = placeOf(q, drafts, para, fig);
         if (pl && !pl.lost) { ops.push({ op: 'update', path: P.doc(w, 'comments', old.id), data: { draftId: pl.draftId, at: pl.at, text: String(old.text).replace(LOST, '') } }); res.moved++; continue; }
+      }
+      // 図に付いたコメントで、前は図解全体に付けたものは、その図に付け直す
+      if (fig && old.at && old.at.k === 'block') {
+        const pl = placeOf(q, drafts, para, fig);
+        if (pl && pl.at.k === 'fig' && pl.at.b === old.at.b) { ops.push({ op: 'update', path: P.doc(w, 'comments', old.id), data: { at: pl.at } }); res.moved++; continue; }
       }
       res.already++; continue;
     }
