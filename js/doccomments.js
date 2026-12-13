@@ -73,7 +73,19 @@ export async function fetchCommentContexts(docId, token) {
       const p = ref.closest('p, li, td');
       if (!body || !p) continue;
       const bp = body.closest('p') || body.parentElement;
-      out.push({ key: strip(bp).replace(/\s/g, ''), para: strip(p).trim() });
+      // 図（図形描画・画像）に付けたコメント：その図の前にある文字（同じ表のマスの中）から、どの図解かを決める
+      const fig = !!p.querySelector('img') && strip(p).trim().length < 2;
+      let before = '';
+      if (fig) {
+        try {
+          const box = ref.closest('td') || doc.body;
+          const rg = doc.createRange(); rg.setStart(box, 0); rg.setEndBefore(ref);
+          const tmp = doc.createElement('div'); tmp.appendChild(rg.cloneContents());
+          tmp.querySelectorAll('p, li, br').forEach((el) => el.append('\n'));
+          before = strip(tmp);
+        } catch (e) { /* なし */ }
+      }
+      out.push({ key: strip(bp).replace(/\s/g, ''), para: strip(p).trim(), fig, before });
     }
     return out;
   } catch (e) { console.warn('コメントの段落を読めませんでした', e); return []; }
@@ -90,8 +102,13 @@ function within(text, para, q) {
 }
 
 // 1つのコメントを付ける場所。drafts：[{ draft, blocks }]（探す順）。para：コメントを付けた段落の文字。{ draftId, at, lost } か null
-export function placeOf(q0, drafts, para = '') {
+export function placeOf(q0, drafts, para = '', fig = null) {
   const q = String(q0 || '').replace(BRACKETS, '').trim();
+  // 図に付けたコメント：図の前の文字にある、いちばん近いタイミング（《…》）の図解へ。なければ、図の前の説明の文章がある図解へ
+  if (fig && fig.fig) {
+    const hit = figBlock(drafts, fig.before || '');
+    if (hit) return hit;
+  }
   // タイミングの行（《…》）に付けたコメントは、そのタイミングの図解に
   const cue = /^[《≪«]\s*(.*?)\s*[》≫»]/.exec(String(para).trim());
   if (cue && norm(cue[1])) {
@@ -133,6 +150,27 @@ export function placeOf(q0, drafts, para = '') {
   return { draftId: first.draft.id, at: { k: 'block', b: blockOrder(first.blocks)[0].id }, lost: true };
 }
 
+function figBlock(drafts, before) {
+  const cues = [...String(before).matchAll(/[《≪«]\s*([^》≫»\n]*?)\s*[》≫»]/g)].map((m) => m[1]).filter((c) => norm(c));
+  const cue = cues[cues.length - 1];
+  if (cue) {
+    for (const { draft, blocks } of drafts) {
+      const bs = blockOrder(blocks);
+      const b = bs.find((x) => norm(x.cue) === norm(cue)) || bs.find((x) => norm(x.cue) && (norm(x.cue).startsWith(norm(cue)) || norm(cue).startsWith(norm(x.cue))));
+      if (b) return { draftId: draft.id, at: { k: 'block', b: b.id } };
+    }
+  }
+  const lines = String(before).split('\n').map((l) => l.replace(/[●⚫⬤]/g, '').trim()).filter((l) => norm(l).length >= 3).reverse();
+  for (const line of lines.slice(0, 4)) {
+    for (const { draft, blocks } of drafts) {
+      for (const b of blockOrder(blocks)) {
+        if (Object.values(b.items || {}).some((it) => it.kind === 'text' && findLoose(it.text, line))) return { draftId: draft.id, at: { k: 'block', b: b.id } };
+      }
+    }
+  }
+  return null;
+}
+
 // コメントの名前は元のドキュメントで書いた人。copied：コピーしたもの（画面に但し書きを出す）、copiedBy：コピーした人（編集・削除できる）
 const whoBy = (a, me) => ({ name: (a && a.displayName) || '名前なし', email: '', copied: true, copiedBy: me });
 const tsOf = (t) => { const v = Date.parse(t || ''); return Number.isFinite(v) ? v : Date.now(); };
@@ -149,8 +187,10 @@ export async function importDocComments(w, docId, token, draftIds, by) {
     const hit = ctx.find((x) => !usedCtx.has(x) && (x.key === k || x.key.startsWith(k.slice(0, 40)) || k.startsWith(x.key.slice(0, 40))) && x.key.length);
     if (!hit) return '';
     usedCtx.add(hit);
+    lastCtx = hit;
     return hit.para;
   };
+  let lastCtx = null;
   const drafts = [];
   const have = new Map(); // gid → 写したコメント
   for (const id of draftIds) {
@@ -170,7 +210,9 @@ export async function importDocComments(w, docId, token, draftIds, by) {
     if (c.deleted) continue;
     if (c.resolved) { res.resolved++; continue; }
     const q = unescape(c.quotedFileContent && c.quotedFileContent.value);
+    lastCtx = null;
     const para = paraOf(c);
+    const fig = lastCtx && lastCtx.fig ? lastCtx : null;
     const old = have.get(c.id);
     // 前の形（写した人の名前で、本文の頭に「（書いた人）」）で写したものは、書いた人の名前に直す
     if (old && old.by && !old.by.copied) {
@@ -189,12 +231,12 @@ export async function importDocComments(w, docId, token, draftIds, by) {
     if (old) {
       // 前に場所が見つからず最初の図解に付けたものは、今度見つかればそこへ移す
       if (LOST.test(old.text || '')) {
-        const pl = placeOf(q, drafts, para);
+        const pl = placeOf(q, drafts, para, fig);
         if (pl && !pl.lost) { ops.push({ op: 'update', path: P.doc(w, 'comments', old.id), data: { draftId: pl.draftId, at: pl.at, text: String(old.text).replace(LOST, '') } }); res.moved++; continue; }
       }
       res.already++; continue;
     }
-    const place = placeOf(q, drafts, para);
+    const place = placeOf(q, drafts, para, fig);
     if (!place) { res.skipped++; continue; }
     if (place.lost) res.lost++;
     const shown = (para || q).replace(/\s+/g, ' ').trim().slice(0, 40);
