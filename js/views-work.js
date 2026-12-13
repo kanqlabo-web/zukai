@@ -15,7 +15,8 @@ import { newDraftFlow, DraftPicker, isEmptyDraft } from './views-draft.js';
 import { P, draftName, createEpisode, createTrack, copyDraft, deleteDraft, deleteTrack, deleteEpisode, parseCast } from './model.js';
 import { confirmDeleteWork, confirmLeaveWork } from './views-home.js';
 import { ask, confirmBox } from './dialog.js';
-import { ensureCastIds, numberCast, rolesOf, roleListOf, castIndex } from './cast.js';
+import { ensureCastIds, numberCast, rolesOf, roleListOf, castIndex, workIndex } from './cast.js';
+import { StageSVG } from './stage.js';
 import { myRole, canEdit, isOwner, ROLE_LABEL, rolesOfWork, saveRoles, joinUrl, profileName, openGroupWindow, waitGroups, cancelGroupWait } from './access.js';
 import { GROUP_LOOKUP_URL, ADMIN_EMAILS } from './settings.js';
 import { CastTable } from './sheet.js';
@@ -382,7 +383,6 @@ async function importDocIntoTrack(w, d, html, docId = '') {
       detail: (empty ? `この稿（${draftName(draft)}）に取り込みます。` : `この稿にはもう中身があります。「この稿を置き換える」は${draftName(draft)}の中身を全部消してから入れます（あとで元に戻すボタンや Ctrl+Z で戻せます）。「新しい稿に取り込む」は第${nextNo}稿を作って入れます。`) + '取り込んだあとで、タイミングの位置や改行を確かめてください。',
       fields: [
         result.tracks.length > 1 ? { key: 'ti', label: '取り込むトラック', type: 'select', value: '0', options: list } : null,
-        empty ? null : KEEP_FIELD,
       ].filter(Boolean),
       ...(empty ? {} : { choices: [['next', '新しい稿に取り込む'], ['replace', 'この稿を置き換える']] }),
     });
@@ -394,10 +394,11 @@ async function importDocIntoTrack(w, d, html, docId = '') {
   try {
     setProgress('取り込んでいます…');
     const out = await importZukai(w, { ...result, tracks: [T] }, {
-      epId: track.episodeId, toTrack: track, toDraftId: r.into === 'this' || r.into === 'replace' ? d : null, replace: r.into === 'replace', keepApp: !!r.keep,
+      epId: track.episodeId, toTrack: track, toDraftId: r.into === 'this' || r.into === 'replace' ? d : null, replace: r.into === 'replace', confirmKeep,
       existingEpisodes: S.d.episodes || [], tracks: S.d.tracks || [], drafts, user: S.user, cast: work.cast || [], roleList: roleListOf(work), vectorize: true, driveToken, onProgress: setProgress,
     });
     setProgress('');
+    if (out.cancelled && out.cancelled.length && !out.made.length) { toast('取り込むのをやめました'); return; }
     reportImport(out, r.into === 'replace' ? `${draftName(draft)}を置き換えました（元に戻すボタンや Ctrl+Z で戻せます）` : `「${track.title}」に取り込みました`);
     await copyComments(w, docId, out.made.map((m) => m.draftId));
     const made = out.made[0];
@@ -444,8 +445,25 @@ function reportImport(out, okMsg) {
   toast(`${okMsg}。ただし図${f.length}枚は読み込めませんでした${cues ? `（${cues}${f.length > 3 ? 'など' : ''}）` : ''}。その段には図が入っていないので、描き直すか、もう一度取り込んでください。`, 'error', 20000);
 }
 
-// 取り込み直しで、前の稿の図のアプリで足した図形と下絵を残すか（最初は外しておく）
-const KEEP_FIELD = { key: 'keep', label: '前の稿の図で、アプリで足した図形と下絵を残す', type: 'checkbox', value: false, hint: '同じタイミングの図に残します。人は取り込んだ方を使います。タイミングを書き換えていると、違う図に残ることがあります。' };
+// 取り込み直しで、前の稿の図にあってアプリで足した図形が消える図があるとき：図ごとに今と取り込み後を並べて見せ、残すか聞く
+export async function confirmKeep(cands, title) {
+  const idx = workIndex(S.d.work);
+  const pane = (label, g) => h('div', { class: 'keep-pane' }, h('small', { class: 'muted' }, label), StageSVG(g.shapes || {}, { idx, roleVis: g.roleVis || {} }));
+  setProgress('');
+  const r = await ask({
+    title: '取り込むと消える図形があります',
+    message: `「${title}」の${cands.length}枚の図で、アプリで足した図形（なぞった形・文字・矢印など）が取り込み後の図にありません。`,
+    detail: '図ごとに、残すかどうかを選んでください。人は取り込んだ方を使います。',
+    ok: '取り込む', cancel: '取り込むのをやめる', cls: 'wide keep-dlg',
+    fields: cands.map((c, i) => ({
+      key: 'k' + i, type: 'checkbox', value: true,
+      label: `${c.cue ? `《${c.cue}》` : '（タイミングなし）'}の図：アプリで足した図形${c.n}個を残す`,
+      extra: (on) => h('div', { class: 'keep-cmp' }, pane('今', c.before), pane('取り込み後', on ? c.merged : c.after)),
+    })),
+  });
+  if (r) setProgress('取り込んでいます…');
+  return r ? cands.map((_, i) => !!r['k' + i]) : null;
+}
 const trackTitleOf = (t) => String(t || '').replace(/^トラ(?!ック)/, 'トラック');
 async function finishImport(w, work, eps, result, src, note = '', docId = '') {
   const epGuess = result.tracks[0].ep || '';
@@ -462,7 +480,6 @@ async function finishImport(w, work, eps, result, src, note = '', docId = '') {
       result.tracks.length === 1 ? { key: 'tname', label: 'トラックの名前', value: trackTitleOf(result.tracks[0].track) || 'トラック1', hint: '取り込む先の話に同じ名前のトラックがあるときは、下の「同じ名前のトラックがあるとき」に従います。' } : null,
       { key: 'mode', label: '同じ名前のトラックがあるとき', type: 'select', value: 'new', options: [['new', '新しいトラックとして追加する'], ['next', 'そのトラックの次の稿にする']] },
       castN ? { key: 'cast', label: `メンバー一覧（${src}には${castN}人）`, type: 'select', value: named ? 'keep' : 'replace', options: [['keep', '今の一覧のままにする'], ['replace', `${src}の一覧で置き換える`]] } : null,
-      eps.length ? KEEP_FIELD : null,
     ].filter(Boolean),
   });
   if (!r) return;
@@ -471,11 +488,12 @@ async function finishImport(w, work, eps, result, src, note = '', docId = '') {
     setProgress('取り込んでいます…');
     const out = await importZukai(w, result, {
       epId: r.ep === 'new' ? null : r.ep, epTitle: epGuess, replaceCast: r.cast === 'replace',
-      asNewTrack: r.mode !== 'next', keepApp: !!r.keep, trackName: result.tracks.length === 1 ? r.tname : null,
+      asNewTrack: r.mode !== 'next', confirmKeep, trackName: result.tracks.length === 1 ? r.tname : null,
       existingEpisodes: eps, tracks: S.d.tracks || [], drafts: S.d.drafts || [], user: S.user, cast: work.cast || [], roleList: roleListOf(work), vectorize: true, driveToken, onProgress: setProgress,
     });
     setProgress('');
-    reportImport(out, `${out.made.length}トラックを取り込みました`);
+    if (out.cancelled && out.cancelled.length && !out.made.length) { toast('取り込むのをやめました'); return; }
+    reportImport(out, `${out.made.length}トラックを取り込みました${out.cancelled && out.cancelled.length ? `（${out.cancelled.map((t) => `「${t}」`).join('')}はやめました）` : ''}`);
     await copyComments(w, docId, out.made.map((m) => m.draftId));
     if (out.made[0]) go(`#/w/${w}/d/${out.made[0].draftId}`);
   } catch (e) {

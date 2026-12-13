@@ -5,7 +5,8 @@ import { rerender } from './state.js';
 
 let cur = null;
 
-// fields: [{ key, label, value, placeholder, type: 'text'|'textarea'|'select', options:[[v,label]] , hint }]
+// fields: [{ key, label, value, placeholder, type: 'text'|'textarea'|'select'|'checkbox', options:[[v,label]] , hint, extra }]
+// extra（checkbox だけ）：(checked) => 下に出す部品（プレビューなど）
 // choices: [[値, ボタンの文字], …]：OK のかわりに並べるボタン。押したボタンの値が結果の choice に入る
 export function ask(opts) {
   return new Promise((resolve) => {
@@ -63,15 +64,16 @@ export function DialogView() {
       if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); submit(); }
     },
   },
-    h('form', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', onsubmit: (e) => { e.preventDefault(); submit(); } },
+    h('form', { class: 'dialog' + (opts.cls ? ' ' + opts.cls : ''), role: 'dialog', 'aria-modal': 'true', onsubmit: (e) => { e.preventDefault(); submit(); } },
       opts.title ? h('h2', null, opts.title) : null,
       opts.message ? h('p', { class: 'dlg-msg' }, opts.message) : null,
       opts.detail ? h('p', { class: 'muted small' }, opts.detail) : null,
       fields.map((f, i) => f.type === 'checkbox'
         ? h('label', { key: f.key, class: 'check-field' },
-          h('input', { type: 'checkbox', checked: !!values[f.key], onchange: (e) => { values[f.key] = e.target.checked; } }),
+          h('input', { type: 'checkbox', checked: !!values[f.key], onchange: (e) => { values[f.key] = e.target.checked; if (f.extra) rerender(); } }),
           h('span', null, f.label),
-          f.hint ? h('small', { class: 'muted' }, f.hint) : null)
+          f.hint ? h('small', { class: 'muted' }, f.hint) : null,
+          f.extra ? f.extra(!!values[f.key]) : null)
         : h('label', { key: f.key, class: 'field' },
         h('span', null, f.label),
         f.type === 'textarea'

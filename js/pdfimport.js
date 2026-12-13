@@ -314,12 +314,12 @@ function blockMap(oldBlocks, newBlocks) {
   return map;
 }
 
-// 取り込み直し：前の図でアプリで足した図形（下絵をなぞった形・文字・矢印など）と下絵を、新しく取り込んだ図に残す。
+// 取り込み直し：前の図でアプリで足した図形（下絵をなぞった形・文字・矢印など）で、新しく取り込んだ図にないものを探す。
 // 人は取り込んだ方を使う（図形描画で動かした人を反映するため）。アプリで足した人は、同じ人が取り込みにいなければ残す。
 // 取り込みの印（imp）がない古い図では、新しく取り込んだ図形と同じ種類・ほぼ同じ位置のものを「取り込んだ図形」とみなす。
-function carryOver(old, d) {
+function leftOver(old, d) {
   const olds = Object.values(old.shapes || {}).filter(Boolean);
-  if (!olds.length && !old.trace) return;
+  const out = [];
   const news = Object.values(d.shapes || {});
   const pos = (s) => {
     if (s.x != null && s.y != null) return [s.x, s.y];
@@ -334,11 +334,17 @@ function carryOver(old, d) {
     if (marked ? s.imp : s.t === 'person' || news.some((n) => near(n, s))) continue;
     if (s.t === 'person' && news.some((n) => samePerson(s, n))) continue;
     if (s.t === 'image' && s.ink && news.some((n) => n.t === 'image' && n.ink)) continue;
-    d.shapes[s.id] = s;
+    out.push(s);
   }
+  return out;
+}
+// 残す図形を新しい図に足す（下絵も）
+function applyCarry(old, d, kept) {
+  for (const s of kept) d.shapes[s.id] = s;
   if (old.trace && !d.trace) d.trace = old.trace;
   d.roleVis = { ...(old.roleVis || {}), ...(d.roleVis || {}) };
 }
+
 
 function relinkComments(w, oldBlocks, newBlocks, comments) {
   const map = blockMap(oldBlocks, newBlocks);
@@ -366,7 +372,7 @@ function relinkComments(w, oldBlocks, newBlocks, comments) {
   return ops;
 }
 
-export async function importZukai(w, result, { epId, epTitle, replaceCast, existingEpisodes, tracks, drafts, user, asNewTrack = false, trackName = null, cast = [], roleList = [], vectorize = true, driveToken = null, toTrack = null, toDraftId = null, appendTo = null, replace = false, keepApp = false, onProgress = null }, onStep) {
+export async function importZukai(w, result, { epId, epTitle, replaceCast, existingEpisodes, tracks, drafts, user, asNewTrack = false, trackName = null, cast = [], roleList = [], vectorize = true, driveToken = null, toTrack = null, toDraftId = null, appendTo = null, replace = false, confirmKeep = null, onProgress = null }, onStep) {
   // replace：toDraftId の稿の中身（テマ友・タイミング・図・写真）を全部消してから入れる。元に戻す（Ctrl+Z）で戻せるよう、履歴に残す
   // appendTo：toDraftId の稿に中身があるとき、その稿の今の内容（{ script, zukaikko, theme }）。テマ友は後ろに足し、タイミングの位置もずらす
   // onProgress(文, 済んだ図の数, 図の数)：図を1枚読むごとに呼ぶ（画面に進み具合を出す）
@@ -383,6 +389,7 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
   const epTracks = (tracks || []).filter((t) => t.episodeId === epId);
   let order = epTracks.length;
   const made = [];
+  const cancelled = []; // 消える図形の確認でやめたトラック
   const isFig = (it) => it.kind === 'figure' && it.fig && (it.fig.drawing || it.fig.render || it.fig.load || it.fig.pdf);
   const figTotal = result.tracks.reduce((a, T) => a + T.blocks.reduce((b2, b) => b2 + b.items.filter(isFig).length, 0), 0);
   let figDone = 0;
@@ -417,8 +424,8 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
       epTracks.push({ id: trackId, title });
     }
     const draftId = (track && toDraftId) || newId();
-    // keepApp（取り込みの画面で選んだときだけ）。新しい稿に取り込むとき：同じトラックのいちばん新しい稿から、アプリで足した図形を引き継ぐ
-    if (keepApp && track && !toDraftId) {
+    // 新しい稿に取り込むとき：同じトラックのいちばん新しい稿から、アプリで足した図形を引き継ぐ
+    if (confirmKeep && track && !toDraftId) {
       const prev = (drafts || []).filter((d) => d.trackId === trackId).sort((a, b) => (b.no || 0) - (a.no || 0))[0];
       if (prev) [prevBlocks, prevDiagrams, prevImages] = await Promise.all(['blocks', 'diagrams', 'images'].map((c) => db.list(P.col(w, c), ['draftId', prev.id]).catch(() => [])));
     }
@@ -433,7 +440,7 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
     }
     if (track && toDraftId && replace) {
       const [ob, og, oi, oc] = await Promise.all(['blocks', 'diagrams', 'images', 'comments'].map((c) => db.list(P.col(w, c), ['draftId', draftId]).catch(() => [])));
-      oldBlocks = ob; oldComments = oc; if (keepApp) { prevBlocks = ob; prevDiagrams = og; prevImages = oi; }
+      oldBlocks = ob; oldComments = oc; prevBlocks = ob; prevDiagrams = og; prevImages = oi;
       for (const x of ob) ops.push({ op: 'remove', path: P.doc(w, 'blocks', x.id) });
       for (const x of og) ops.push({ op: 'remove', path: P.doc(w, 'diagrams', x.id) });
       for (const x of oi) ops.push({ op: 'remove', path: P.doc(w, 'images', x.id) });
@@ -505,6 +512,8 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
       ops.push({ op: 'set', path: P.doc(w, 'blocks', nbid), data: { draftId, cue: b.cue || '', anchor: { offset: (b.offset || 0) + shift, text: b.anchorText || '' }, ...(b.cueEnd ? { cueEnd: b.cueEnd, anchorEnd: { offset: (b.endOffset != null ? b.endOffset : b.offset || 0) + shift, text: b.endText || '' } } : {}), newRow: true, createdAt: t0 + bi, items } });
     }
     // 前の稿の同じタイミングの図に、アプリで足した図形があれば残す（同じ図解の中の何枚目どうし）
+    const cands = [];
+    const merged = (c) => { const d = { shapes: { ...c.data.shapes }, roleVis: { ...(c.data.roleVis || {}) } }; applyCarry(c.old, d, c.kept); return d; };
     if (prevBlocks.length && newDiagrams.length) {
       const map = blockMap(prevBlocks, newBlocks);
       const gOf = Object.fromEntries(prevDiagrams.map((g) => [g.id, g]));
@@ -514,7 +523,17 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
         const olds = Object.values(ob.items || {}).filter((it) => it && it.kind === 'diagram').sort((a, b) => (a.order || 0) - (b.order || 0)).map((it) => gOf[it.refId]).filter(Boolean);
         const bi = newBlocks.indexOf(nb);
         const news = newDiagrams.filter((x) => x.block === bi);
-        olds.forEach((g, i) => { if (news[i]) carryOver(g, news[i].data); });
+        olds.forEach((g, i) => {
+          if (!news[i]) return;
+          const kept = leftOver(g, news[i].data);
+          if (kept.length) cands.push({ cue: ob.cue || '', old: g, data: news[i].data, kept });
+        });
+      }
+      // 消える図形がある図は、今と取り込み後を見せて、残すか聞く（図ごと）。やめたら、このトラックは取り込まない
+      if (cands.length && confirmKeep) {
+        const pick = await confirmKeep(cands.map((c) => ({ cue: c.cue, n: c.kept.length, before: c.old, after: c.data, merged: merged(c) })), title);
+        if (!pick) { cancelled.push(title); continue; }
+        cands.forEach((c, i) => { if (pick[i]) applyCarry(c.old, c.data, c.kept); });
       }
       // 残した下絵の写真：置き換えなら消さない。新しい稿なら、この稿の写真として写す
       const iOf = Object.fromEntries(prevImages.map((x) => [x.id, x]));
@@ -537,5 +556,5 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
     await (replace && toDraftId ? db.batchUndoable(ops) : db.batch(ops));
     made.push({ trackId, draftId, title, no });
   }
-  return { epId, made, failed, figTotal };
+  return { epId, made, failed, figTotal, cancelled };
 }
