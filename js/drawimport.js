@@ -135,7 +135,8 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
     if (s.t !== 'person' || (!s.cid && !s.no)) continue;
     const c = s.cid ? nums.find((x) => x.id === s.cid) : byNo[s.no];
     if (!c) continue;
-    if (labelOf(c) && (shown.has(c.id) || !byRole.has(c.id))) roleVis[`${c.id}_0`] = shown.has(c.id);
+    // 役で置いた人（役の一覧の役）は 2.60.6 からいつもキャラ名が出るので、同じ人の番号の人には、図に書いてなければ出さない
+    if (labelOf(c)) roleVis[`${c.id}_0`] = shown.has(c.id);
   }
   // 図の編集と同じ仕上げ：舞台下の四角（マイク）に入った人は並べる（袖は図形描画のまま。「袖を整列」で並べられる）
   const numOf = (p) => { const c = p.cid && nums.find((x) => x.id === p.cid); const n = parseInt(p.no || (c && c.no), 10); return Number.isFinite(n) ? n : 1e6; };
