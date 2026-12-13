@@ -144,7 +144,13 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
     const [ax, ay] = shapeCenter(s);
     const cx = ax + s.nameOff[0], cy = ay + s.nameOff[1];
     const w = textW(String(s.name), NAME_FS) / 2 + 2, hh = (NAME_FS * 1.15) / 2 + 2;
-    if (people.some((p) => { const r = (p.r || 20) * 0.7; return Math.abs(p.x - cx) < w + r && Math.abs(p.y - cy) < hh + r; })) delete s.nameOff;
+    // 人が名前に半分以上かかるときだけ（「㉔木㉓」のように、すぐ横に並んでいるだけなら元の場所のまま）
+    const hit = (p) => {
+      const r = (p.r || 20) * 0.7;
+      const ox = w + r - Math.abs(p.x - cx), oy = hh + r - Math.abs(p.y - cy);
+      return ox > Math.min(w, r) && oy > Math.min(hh, r);
+    };
+    if (people.some(hit)) delete s.nameOff;
   }
   return { shapes, roleVis };
 }
