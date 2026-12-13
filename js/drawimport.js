@@ -95,7 +95,8 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
   for (const s of list) {
     if (s.drop) continue;
     const id = newId(8);
-    const o = { ...s, id, z: (LAYER[s.t] || 0) * 1e13 + base + k++ };
+    // imp：取り込みで作った図形の印。取り込み直したとき、印のない図形（アプリで足した図形）は残す
+    const o = { ...s, id, imp: 1, z: (LAYER[s.t] || 0) * 1e13 + base + k++ };
     delete o.seq; delete o.nearNo;
     if (s.t === 'person') {
       let c = s.no && byNo[s.no];

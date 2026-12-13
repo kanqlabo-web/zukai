@@ -297,7 +297,8 @@ export async function drawingPdf(id, token) {
 }
 
 // 古い図解 → 新しい図解の対応（同じタイミングの文字の、何番目か）。コメントの at.b を付け直す。図解の文章のコメントは、同じ文字のある文章に
-function relinkComments(w, oldBlocks, newBlocks, comments) {
+// 前の図解（タイミング）→ 新しい図解：同じタイミングの文字の、同じ何番目どうし
+function blockMap(oldBlocks, newBlocks) {
   const norm = (t) => String(t || '').replace(/\s/g, '');
   const order = (bs) => bs.slice().sort((a, b) => ((a.anchor && a.anchor.offset) || 0) - ((b.anchor && b.anchor.offset) || 0) || (a.createdAt || 0) - (b.createdAt || 0));
   const map = {};
@@ -310,6 +311,37 @@ function relinkComments(w, oldBlocks, newBlocks, comments) {
     const hit = newBlocks.find((nb) => !used.has(nb.id) && norm(nb.cue) === k && ++c === n) || newBlocks.find((nb) => !used.has(nb.id) && norm(nb.cue) === k);
     if (hit) { map[ob.id] = hit; used.add(hit.id); }
   }
+  return map;
+}
+
+// 取り込み直し：前の図でアプリで足した図形（下絵をなぞった形・文字・矢印など）と下絵を、新しく取り込んだ図に残す。
+// 人は取り込んだ方を使う（図形描画で動かした人を反映するため）。アプリで足した人は、同じ人が取り込みにいなければ残す。
+// 取り込みの印（imp）がない古い図では、新しく取り込んだ図形と同じ種類・ほぼ同じ位置のものを「取り込んだ図形」とみなす。
+function carryOver(old, d) {
+  const olds = Object.values(old.shapes || {}).filter(Boolean);
+  if (!olds.length && !old.trace) return;
+  const news = Object.values(d.shapes || {});
+  const pos = (s) => {
+    if (s.x != null && s.y != null) return [s.x, s.y];
+    if (s.x1 != null) return [(s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2];
+    if (s.pts && s.pts.length) return [s.pts.reduce((a, p) => a + p[0], 0) / s.pts.length, s.pts.reduce((a, p) => a + p[1], 0) / s.pts.length];
+    return [0, 0];
+  };
+  const near = (a, b) => { const p = pos(a), q = pos(b); return a.t === b.t && Math.abs(p[0] - q[0]) < 15 && Math.abs(p[1] - q[1]) < 15; };
+  const samePerson = (a, b) => b.t === 'person' && ((a.no && a.no === b.no) || (a.cid && a.cid === b.cid) || (a.rid && a.rid === b.rid));
+  const marked = olds.some((s) => s.imp);
+  for (const s of olds) {
+    if (marked ? s.imp : s.t === 'person' || news.some((n) => near(n, s))) continue;
+    if (s.t === 'person' && news.some((n) => samePerson(s, n))) continue;
+    if (s.t === 'image' && s.ink && news.some((n) => n.t === 'image' && n.ink)) continue;
+    d.shapes[s.id] = s;
+  }
+  if (old.trace && !d.trace) d.trace = old.trace;
+  d.roleVis = { ...(old.roleVis || {}), ...(d.roleVis || {}) };
+}
+
+function relinkComments(w, oldBlocks, newBlocks, comments) {
+  const map = blockMap(oldBlocks, newBlocks);
   const ops = [];
   for (const cm of comments) {
     const at = cm.at || {};
@@ -370,6 +402,8 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
     }
     const ops = [];
     let oldBlocks = [], oldComments = [];
+    let prevBlocks = [], prevDiagrams = [], prevImages = []; // 前の稿の図解と図（アプリで足した図形を新しい図に残すため）
+    const newDiagrams = []; // { block: 何番目の図解, gid, data }
     let trackId;
     let no = 1;
     if (track) {
@@ -383,6 +417,11 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
       epTracks.push({ id: trackId, title });
     }
     const draftId = (track && toDraftId) || newId();
+    // 新しい稿に取り込むとき：同じトラックのいちばん新しい稿から、アプリで足した図形を引き継ぐ
+    if (track && !toDraftId) {
+      const prev = (drafts || []).filter((d) => d.trackId === trackId).sort((a, b) => (b.no || 0) - (a.no || 0))[0];
+      if (prev) [prevBlocks, prevDiagrams, prevImages] = await Promise.all(['blocks', 'diagrams', 'images'].map((c) => db.list(P.col(w, c), ['draftId', prev.id]).catch(() => [])));
+    }
     const body = { script: T.script, zukaikko: T.zukaikko || '', theme: T.theme || '', importedFrom: T.title };
     let shift = 0;
     if (track && toDraftId && appendTo && String(appendTo.script || '').trim()) {
@@ -394,7 +433,7 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
     }
     if (track && toDraftId && replace) {
       const [ob, og, oi, oc] = await Promise.all(['blocks', 'diagrams', 'images', 'comments'].map((c) => db.list(P.col(w, c), ['draftId', draftId]).catch(() => [])));
-      oldBlocks = ob; oldComments = oc;
+      oldBlocks = ob; oldComments = oc; prevBlocks = ob; prevDiagrams = og; prevImages = oi;
       for (const x of ob) ops.push({ op: 'remove', path: P.doc(w, 'blocks', x.id) });
       for (const x of og) ops.push({ op: 'remove', path: P.doc(w, 'diagrams', x.id) });
       for (const x of oi) ops.push({ op: 'remove', path: P.doc(w, 'images', x.id) });
@@ -420,7 +459,7 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
             if (vectorize) { try { d = await diagramFromSvg(svg, { cast: castList, roleList, chars, pdf: await drawingPdf(it.fig.drawing.id, driveToken) }); } catch (e) { console.warn('図に直せませんでした', e); } }
             if (d) {
               const gid = newId();
-              ops.push({ op: 'set', path: P.doc(w, 'diagrams', gid), data: { draftId, shapes: d.shapes, roleVis: d.roleVis, createdAt: now() } });
+              { const data = { draftId, shapes: d.shapes, roleVis: d.roleVis, createdAt: now() }; newDiagrams.push({ block: bi, gid, data }); ops.push({ op: 'set', path: P.doc(w, 'diagrams', gid), data }); }
               items[iid] = { order: ++k, kind: 'diagram', refId: gid, caption: '' };
             } else {
               const blob = await svgToPng(svg);
@@ -441,7 +480,7 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
               const d = await diagramFromPdf(src.page, src.fig, { cast: castList, roleList, chars });
               if (d) {
                 const gid = newId();
-                ops.push({ op: 'set', path: P.doc(w, 'diagrams', gid), data: { draftId, shapes: d.shapes, roleVis: d.roleVis, createdAt: now() } });
+                { const data = { draftId, shapes: d.shapes, roleVis: d.roleVis, createdAt: now() }; newDiagrams.push({ block: bi, gid, data }); ops.push({ op: 'set', path: P.doc(w, 'diagrams', gid), data }); }
                 items[iid] = { order: ++k, kind: 'diagram', refId: gid, caption: '' };
                 tick();
                 continue;
@@ -464,6 +503,34 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
       const nbid = newId();
       newBlocks.push({ id: nbid, cue: b.cue || '', items });
       ops.push({ op: 'set', path: P.doc(w, 'blocks', nbid), data: { draftId, cue: b.cue || '', anchor: { offset: (b.offset || 0) + shift, text: b.anchorText || '' }, ...(b.cueEnd ? { cueEnd: b.cueEnd, anchorEnd: { offset: (b.endOffset != null ? b.endOffset : b.offset || 0) + shift, text: b.endText || '' } } : {}), newRow: true, createdAt: t0 + bi, items } });
+    }
+    // 前の稿の同じタイミングの図に、アプリで足した図形があれば残す（同じ図解の中の何枚目どうし）
+    if (prevBlocks.length && newDiagrams.length) {
+      const map = blockMap(prevBlocks, newBlocks);
+      const gOf = Object.fromEntries(prevDiagrams.map((g) => [g.id, g]));
+      for (const ob of prevBlocks) {
+        const nb = map[ob.id];
+        if (!nb) continue;
+        const olds = Object.values(ob.items || {}).filter((it) => it && it.kind === 'diagram').sort((a, b) => (a.order || 0) - (b.order || 0)).map((it) => gOf[it.refId]).filter(Boolean);
+        const bi = newBlocks.indexOf(nb);
+        const news = newDiagrams.filter((x) => x.block === bi);
+        olds.forEach((g, i) => { if (news[i]) carryOver(g, news[i].data); });
+      }
+      // 残した下絵の写真：置き換えなら消さない。新しい稿なら、この稿の写真として写す
+      const iOf = Object.fromEntries(prevImages.map((x) => [x.id, x]));
+      for (const { data } of newDiagrams) {
+        const t = data.trace;
+        if (!t) continue;
+        if (replace && toDraftId) {
+          const keep = new Set([t.img, t.orig].map((id) => id && P.doc(w, 'images', id)));
+          for (let i = ops.length - 1; i >= 0; i--) if (ops[i].op === 'remove' && keep.has(ops[i].path)) ops.splice(i, 1);
+        } else {
+          const copy = (id) => { const x = id && iOf[id]; if (!x) return null; const nid = newId(); const { id: _, ...rest } = x; ops.push({ op: 'set', path: P.doc(w, 'images', nid), data: { ...rest, draftId } }); return nid; };
+          const img = copy(t.img);
+          if (img) data.trace = { ...t, img, orig: copy(t.orig) || t.orig };
+          else delete data.trace;
+        }
+      }
     }
     // 置き換え：図解（タイミング）に付いていたコメントを、新しい図解に付け直す（図解の id が変わるので、そのままだと場所がなくなる）
     if (replace && toDraftId && oldComments.length) ops.push(...relinkComments(w, oldBlocks, newBlocks, oldComments));
