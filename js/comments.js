@@ -16,6 +16,15 @@ import { confirmBox } from './dialog.js';
 import { openContextMenu, MOD } from './menubar.js';
 
 // 画面の状態（ページを移ると閉じる）
+// 右のコメントを小さく（丸い印だけに）出すか。見る人ごとに覚えておく
+let MINI = false;
+try { MINI = localStorage.getItem('zukai.cmtMini') === '1'; } catch (e) { /* 覚えられない */ }
+export const commentsMini = () => MINI;
+export function toggleCommentsMini(v = !MINI) {
+  MINI = !!v;
+  try { localStorage.setItem('zukai.cmtMini', MINI ? '1' : '0'); } catch (e) { /* 覚えられない */ }
+  rerender(); queueSide();
+}
 const C = { unfold: {}, d: null, open: false, hidden: false, list: false, active: null, compose: null, reply: {}, editing: null };
 function reset(d) { if (C.d !== d) Object.assign(C, { d, open: false, list: false, active: null, compose: null, reply: {}, editing: null }); }
 // 広い画面では、コメントを本文の右に、付けた所の高さにそろえていつも出す（Googleドキュメントと同じ）。狭い画面では下に開く
@@ -476,9 +485,10 @@ export function layoutSide() {
   const right = content ? content.getBoundingClientRect().right : 0;
   const vw = document.documentElement.clientWidth;
   // 本文の幅は変えず、コメントのカードを画面の右端に、付けた所の高さで重ねて出す（本文の右の余白が広ければ余白に）
-  box.classList.remove('mini');
-  const cw = 270;
-  box.style.left = (Math.min(right + 12, vw - cw - 10) + window.scrollX) + 'px';
+  box.classList.toggle('mini', MINI);
+  // 小さく出すとき：丸い印だけを本文のすぐ右に並べる（選んだコメントだけ大きく開く）
+  const cw = MINI ? 34 : 270;
+  box.style.left = (Math.min(right + (MINI ? 6 : 12), vw - cw - 10) + window.scrollX) + 'px';
   box.style.width = cw + 'px';
   const head = box.querySelector('.cmt-head');
   const minY = head ? head.offsetHeight + 12 : 0;

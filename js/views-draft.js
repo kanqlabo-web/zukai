@@ -25,7 +25,7 @@ import { RichEdit, runSpan, shiftMarks, lastRichEditor, applyToSelection, TEXT_C
 import { blockUpdates, showUpdates, DIAGRAM_FIXED } from './update.js';
 import { neighborDrafts } from './neighbors.js';
 import { loadPhotoSrc, detectCorners, warpToStage, photoForSave } from './trace.js';
-import { CommentsButton, BlockCommentChip, startComment, commentOnBlock, toggleComments, commentsOpen } from './comments.js';
+import { CommentsButton, BlockCommentChip, startComment, commentOnBlock, toggleComments, commentsOpen, commentsMini, toggleCommentsMini } from './comments.js';
 
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
 export const itemsOf = (b) => Object.entries(b.items || {}).map(([id, it]) => ({ id, ...it })).sort(byOrder);
@@ -1315,6 +1315,7 @@ function docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }
       { label: '使い方を表示', checked: !!document.querySelector('.howto-box[open]'), disabled: empty, onclick: () => { const el = document.querySelector('.howto-box'); if (el) { el.open = !el.open; el.scrollIntoView({ block: 'nearest' }); } } },
       { label: '閲覧モード', disabled: empty, onclick: () => go(`#/w/${w}/show/d/${d}`) },
       { label: 'コメントの一覧', checked: commentsOpen(), onclick: () => toggleComments() },
+      { label: 'コメントを小さく表示', checked: commentsMini(), onclick: () => toggleCommentsMini() },
     ] },
     { label: '挿入', items: [
       ...INSERT_KINDS.map(([k, , label]) => ({ label, disabled: !has, onclick: () => act.add(k, NOEV) })),
