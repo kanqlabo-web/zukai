@@ -116,3 +116,18 @@ export function duplicatePersons(shapes, idx) {
   }
   return [...groups.values()].filter((g) => g.n > 1);
 }
+
+// 役の役者を替えたメンバー一覧を返す（前の役者からその役を外し、選んだ人の役に足す。cid が空なら未定に）
+const normName2 = (v) => String(v || '').replace(/\s/g, '');
+export const roleLinksTo = (role) => (r) => !!r && (r.rid === role.id || (!r.rid && !!normName2(r.name) && normName2(r.name) === normName2(role.name)));
+export function castWithActor(cast, role, cid) {
+  const hit = roleLinksTo(role);
+  const withRoles = (c, roles) => { const n = { ...c, roles: roles.length ? roles : [{ name: '', label: '' }] }; delete n.role; delete n.label; return n; };
+  return (cast || []).map((c) => {
+    const rs = rolesOf(c);
+    const had = rs.some(hit);
+    if (c.id !== cid) return had ? withRoles(c, rs.filter((r) => !hit(r))) : c;
+    if (had) return c;
+    return withRoles(c, [...rs.filter((r) => normName2(r.name) || r.label), { name: role.name, label: role.label || '', rid: role.id }]);
+  });
+}

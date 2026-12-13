@@ -10,7 +10,7 @@ import { shapesFromClipboard, MARK } from './clippaste.js';
 import { W, H, stageFrame, StageSVG, shapeNode, sortShapes, moveShape, shapeCenter, shapeBBox, simplify, LAYER, layoutLabels, isRegion, isFillable, canName, insideShape, linePoints } from './stage.js';
 import { PRESET_NAMES } from './preset.js';
 import { fillWeight, pointsFor } from './fill.js';
-import { duplicatePersons, workIndex, roleListOf, personCast, personNo, personRole, roleShort, rolesOf, roleText, roleVisible, roleKey } from './cast.js';
+import { castWithActor, duplicatePersons, workIndex, roleListOf, personCast, personNo, personRole, roleShort, rolesOf, roleText, roleVisible, roleKey } from './cast.js';
 import { isDialogOpen } from './dialog.js';
 import { UndoButtons, undoAll, redoAll } from './undo.js';
 import { icon } from './icons.js';
@@ -491,6 +491,16 @@ function placeRole(shapes, ix, rid, x, y) {
   E.personRid = nextRid({ ...shapes, [id]: s }, rid);
   if (!E.personRid) { E.personCid = null; toast(E.tool === 'role' ? '役の一覧の役をすべて配置しました。' : '役の一覧の役をすべて配置しました。次はメンバーを置きます。'); }
 }
+// 役の役者を替える（メンバー一覧を書き換えるので、すべての図に反映。図の「元に戻す」には入らない）
+function setActor(role, cid) {
+  const cast = castWithActor((S.d.work && S.d.work.cast) || [], role, cid);
+  S.d.work = { ...S.d.work, cast };
+  db.update(P.work(E.w), { cast, updatedAt: Date.now() });
+  const c = cid && cast.find((x) => x.id === cid);
+  toast(c ? `「${role.name || role.label}」の役者を「${c.name || '名前なし'}」にしました` : `「${role.name || role.label}」を役者未定にしました`);
+  draw();
+}
+
 // 選んだ人の役を変える。同じ役の人がほかにいれば、その人と入れ替える
 function setPersonRole(one, rid) {
   const base = E.shapes[one.id];
@@ -1839,7 +1849,7 @@ function personsToShapes(persons) {
   for (const p of persons) {
     const c = personCast(p, ix);
     const pr = personRole(p, ix);
-    const name = (pr ? '' : (p.label || '').trim()) || (pr ? roleShort(pr.role, pr.c && pr.c.roles[pr.i]) : '') || (c ? (rolesOf(c)[0] && (rolesOf(c)[0].label || rolesOf(c)[0].name)) || c.name || '' : '') || '';
+    const name = (pr ? '' : (p.sceneRole || p.label || '').trim()) || (pr ? roleShort(pr.role, pr.c && pr.c.roles[pr.i]) : '') || (c ? (rolesOf(c)[0] && (rolesOf(c)[0].label || rolesOf(c)[0].name)) || c.name || '' : '') || '';
     const r = (p.r || 20) + 4;
     const n = { id: p.id, t: 'ellipse', x: p.x, y: p.y, rx: r, ry: r, rot: 0, z: zFor('ellipse') };
     if (name) { n.name = name; n.showName = true; }
@@ -1901,9 +1911,25 @@ function SelPanel() {
         Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => setPersonRole(one, e.target.value) },
           h('option', { value: '' }, '（役で置かない）'),
           ix.roles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
-      if (pr) parts.push(h('p', { class: 'muted small tight' }, pr.c
-        ? `この役は「${pr.c.no} ${pr.c.name}」です。メンバー一覧で役を付け替えると、この人も変わります。`
-        : '役者が決まっていません。メンバー一覧でこの役を付けると、その人の番号になります。'));
+      // 役者をここで替える（すべての図とメンバー一覧に反映）
+      if (pr) {
+        parts.push(h('label', { class: 'prop' }, h('span', null, '役者'),
+          Select({ redraw: draw, value: pr.c ? pr.c.id : '', onchange: (e) => setActor(pr.role, e.target.value) },
+            h('option', { value: '' }, '未定'),
+            onStage(ix).map((c) => h('option', { key: c.id, value: c.id }, `${c.no} ${c.name || '名前なし'}${roleText(c) ? '（' + roleText(c) + '）' : ''}`)))));
+        parts.push(h('p', { class: 'muted small tight' }, '役者を替えると、この役で置いたすべての図の人とメンバー一覧が一緒に変わります。'));
+      }
+    }
+    // この図だけの役名（メンバーで置いた人。役の一覧・メンバー一覧には載らない）
+    if (m) {
+      parts.push(h('label', { class: 'prop' }, h('span', null, 'この図の役'),
+        h('input', {
+          key: 'sr-' + one.id, value: one.sceneRole || '', placeholder: '例：村人、兵士（この図だけ）', class: 'grow',
+          oninput: (e) => { E.temp[one.id] = { ...one, sceneRole: e.target.value }; draw(); },
+          onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+          onchange: (e) => { const v = e.target.value.trim(); const n = { ...E.shapes[one.id] }; if (v) n.sceneRole = v; else delete n.sceneRole; commit({ [one.id]: n }); },
+        })));
+      parts.push(h('p', { class: 'muted small tight' }, 'その場面にしか出ないモブなどに。入れると、メンバー一覧の役名の代わりにこの役名が出ます。'));
     }
     parts.push(h('label', { class: 'prop' }, h('span', null, '番号'),
       h('input', {

@@ -15,7 +15,7 @@ import { newDraftFlow, DraftPicker, isEmptyDraft } from './views-draft.js';
 import { P, draftName, createEpisode, createTrack, copyDraft, deleteDraft, deleteTrack, deleteEpisode, parseCast } from './model.js';
 import { confirmDeleteWork, confirmLeaveWork } from './views-home.js';
 import { ask, confirmBox } from './dialog.js';
-import { ensureCastIds, numberCast, rolesOf, roleListOf, castIndex, workIndex } from './cast.js';
+import { castWithActor, ensureCastIds, numberCast, rolesOf, roleListOf, castIndex, workIndex } from './cast.js';
 import { StageSVG } from './stage.js';
 import { myRole, canEdit, isOwner, ROLE_LABEL, rolesOfWork, saveRoles, joinUrl, profileName, openGroupWindow, waitGroups, cancelGroupWait } from './access.js';
 import { GROUP_LOOKUP_URL, ADMIN_EMAILS } from './settings.js';
@@ -596,14 +596,7 @@ const withRoles = (c, roles) => { const n = { ...c, roles: roles.length ? roles 
 function assignActor(w, roleId, cid) {
   const role = curRolesNow().find((x) => x.id === roleId);
   if (!role) return;
-  const hit = linksTo(role);
-  editCast(w, curCastNow().map((c) => {
-    const rs = rolesOf(c);
-    const had = rs.some(hit);
-    if (c.id !== cid) return had ? withRoles(c, rs.filter((r) => !hit(r))) : c;
-    if (had) return c;
-    return withRoles(c, [...rs.filter((r) => normRole(r.name) || r.label), { name: role.name, label: role.label || '', rid: role.id }]);
-  }));
+  editCast(w, castWithActor(curCastNow(), role, cid));
 }
 // 役の一覧で表記を変えたとき：その役のメンバーの表記も変える
 function syncLabelToCast(w, role, label) {
