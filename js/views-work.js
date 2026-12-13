@@ -382,6 +382,7 @@ async function importDocIntoTrack(w, d, html, docId = '') {
       detail: (empty ? `この稿（${draftName(draft)}）に取り込みます。` : `この稿にはもう中身があります。「この稿を置き換える」は${draftName(draft)}の中身を全部消してから入れます（あとで元に戻すボタンや Ctrl+Z で戻せます）。「新しい稿に取り込む」は第${nextNo}稿を作って入れます。`) + '取り込んだあとで、タイミングの位置や改行を確かめてください。',
       fields: [
         result.tracks.length > 1 ? { key: 'ti', label: '取り込むトラック', type: 'select', value: '0', options: list } : null,
+        empty ? null : KEEP_FIELD,
       ].filter(Boolean),
       ...(empty ? {} : { choices: [['next', '新しい稿に取り込む'], ['replace', 'この稿を置き換える']] }),
     });
@@ -393,7 +394,7 @@ async function importDocIntoTrack(w, d, html, docId = '') {
   try {
     setProgress('取り込んでいます…');
     const out = await importZukai(w, { ...result, tracks: [T] }, {
-      epId: track.episodeId, toTrack: track, toDraftId: r.into === 'this' || r.into === 'replace' ? d : null, replace: r.into === 'replace',
+      epId: track.episodeId, toTrack: track, toDraftId: r.into === 'this' || r.into === 'replace' ? d : null, replace: r.into === 'replace', keepApp: !!r.keep,
       existingEpisodes: S.d.episodes || [], tracks: S.d.tracks || [], drafts, user: S.user, cast: work.cast || [], roleList: roleListOf(work), vectorize: true, driveToken, onProgress: setProgress,
     });
     setProgress('');
@@ -443,6 +444,8 @@ function reportImport(out, okMsg) {
   toast(`${okMsg}。ただし図${f.length}枚は読み込めませんでした${cues ? `（${cues}${f.length > 3 ? 'など' : ''}）` : ''}。その段には図が入っていないので、描き直すか、もう一度取り込んでください。`, 'error', 20000);
 }
 
+// 取り込み直しで、前の稿の図のアプリで足した図形と下絵を残すか（最初は外しておく）
+const KEEP_FIELD = { key: 'keep', label: '前の稿の図で、アプリで足した図形と下絵を残す', type: 'checkbox', value: false, hint: '同じタイミングの図に残します。人は取り込んだ方を使います。タイミングを書き換えていると、違う図に残ることがあります。' };
 const trackTitleOf = (t) => String(t || '').replace(/^トラ(?!ック)/, 'トラック');
 async function finishImport(w, work, eps, result, src, note = '', docId = '') {
   const epGuess = result.tracks[0].ep || '';
@@ -459,6 +462,7 @@ async function finishImport(w, work, eps, result, src, note = '', docId = '') {
       result.tracks.length === 1 ? { key: 'tname', label: 'トラックの名前', value: trackTitleOf(result.tracks[0].track) || 'トラック1', hint: '取り込む先の話に同じ名前のトラックがあるときは、下の「同じ名前のトラックがあるとき」に従います。' } : null,
       { key: 'mode', label: '同じ名前のトラックがあるとき', type: 'select', value: 'new', options: [['new', '新しいトラックとして追加する'], ['next', 'そのトラックの次の稿にする']] },
       castN ? { key: 'cast', label: `メンバー一覧（${src}には${castN}人）`, type: 'select', value: named ? 'keep' : 'replace', options: [['keep', '今の一覧のままにする'], ['replace', `${src}の一覧で置き換える`]] } : null,
+      eps.length ? KEEP_FIELD : null,
     ].filter(Boolean),
   });
   if (!r) return;
@@ -467,7 +471,7 @@ async function finishImport(w, work, eps, result, src, note = '', docId = '') {
     setProgress('取り込んでいます…');
     const out = await importZukai(w, result, {
       epId: r.ep === 'new' ? null : r.ep, epTitle: epGuess, replaceCast: r.cast === 'replace',
-      asNewTrack: r.mode !== 'next', trackName: result.tracks.length === 1 ? r.tname : null,
+      asNewTrack: r.mode !== 'next', keepApp: !!r.keep, trackName: result.tracks.length === 1 ? r.tname : null,
       existingEpisodes: eps, tracks: S.d.tracks || [], drafts: S.d.drafts || [], user: S.user, cast: work.cast || [], roleList: roleListOf(work), vectorize: true, driveToken, onProgress: setProgress,
     });
     setProgress('');

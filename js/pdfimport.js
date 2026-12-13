@@ -366,7 +366,7 @@ function relinkComments(w, oldBlocks, newBlocks, comments) {
   return ops;
 }
 
-export async function importZukai(w, result, { epId, epTitle, replaceCast, existingEpisodes, tracks, drafts, user, asNewTrack = false, trackName = null, cast = [], roleList = [], vectorize = true, driveToken = null, toTrack = null, toDraftId = null, appendTo = null, replace = false, onProgress = null }, onStep) {
+export async function importZukai(w, result, { epId, epTitle, replaceCast, existingEpisodes, tracks, drafts, user, asNewTrack = false, trackName = null, cast = [], roleList = [], vectorize = true, driveToken = null, toTrack = null, toDraftId = null, appendTo = null, replace = false, keepApp = false, onProgress = null }, onStep) {
   // replace：toDraftId の稿の中身（テマ友・タイミング・図・写真）を全部消してから入れる。元に戻す（Ctrl+Z）で戻せるよう、履歴に残す
   // appendTo：toDraftId の稿に中身があるとき、その稿の今の内容（{ script, zukaikko, theme }）。テマ友は後ろに足し、タイミングの位置もずらす
   // onProgress(文, 済んだ図の数, 図の数)：図を1枚読むごとに呼ぶ（画面に進み具合を出す）
@@ -417,8 +417,8 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
       epTracks.push({ id: trackId, title });
     }
     const draftId = (track && toDraftId) || newId();
-    // 新しい稿に取り込むとき：同じトラックのいちばん新しい稿から、アプリで足した図形を引き継ぐ
-    if (track && !toDraftId) {
+    // keepApp（取り込みの画面で選んだときだけ）。新しい稿に取り込むとき：同じトラックのいちばん新しい稿から、アプリで足した図形を引き継ぐ
+    if (keepApp && track && !toDraftId) {
       const prev = (drafts || []).filter((d) => d.trackId === trackId).sort((a, b) => (b.no || 0) - (a.no || 0))[0];
       if (prev) [prevBlocks, prevDiagrams, prevImages] = await Promise.all(['blocks', 'diagrams', 'images'].map((c) => db.list(P.col(w, c), ['draftId', prev.id]).catch(() => [])));
     }
@@ -433,7 +433,7 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
     }
     if (track && toDraftId && replace) {
       const [ob, og, oi, oc] = await Promise.all(['blocks', 'diagrams', 'images', 'comments'].map((c) => db.list(P.col(w, c), ['draftId', draftId]).catch(() => [])));
-      oldBlocks = ob; oldComments = oc; prevBlocks = ob; prevDiagrams = og; prevImages = oi;
+      oldBlocks = ob; oldComments = oc; if (keepApp) { prevBlocks = ob; prevDiagrams = og; prevImages = oi; }
       for (const x of ob) ops.push({ op: 'remove', path: P.doc(w, 'blocks', x.id) });
       for (const x of og) ops.push({ op: 'remove', path: P.doc(w, 'diagrams', x.id) });
       for (const x of oi) ops.push({ op: 'remove', path: P.doc(w, 'images', x.id) });
