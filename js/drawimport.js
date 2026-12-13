@@ -67,6 +67,7 @@ export function svgToPng(svg) {
 export function diagramFromShapes(list, opts = {}) { return toDiagram(list, opts); }
 async function toDiagram(list, { cast = [], roleList = [] } = {}) {
   const persons = list.filter((s) => s.t === 'person');
+  const placedNos = new Set(persons.filter((p) => p.no && !p.drop).map((p) => String(p.no)));
   if (persons.length + list.filter((s) => s.t !== 'person' && s.t !== 'text').length < 1) return null;
   const nums = numberCast(cast);
   const byNo = {};
@@ -111,8 +112,10 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
       // そうでなければ：メンバー一覧の表記・役名・名前と同じ（またはその頭）なら、その人
       if (!c && !role && s.label) {
         const L = s.label.replace(/\s/g, '');
-        c = nums.find((m) => (m.roles || []).some((r) => (r.label || '').replace(/\s/g, '') === L)) ||
-          nums.find((m) => [m.name, ...(m.roles || []).map((r) => r.name)].some((v) => v && L.length >= 2 && String(v).replace(/\s/g, '').startsWith(L)));
+        // 番号でもう図にいる人は選ばない（同じ人が2人になり、番号の人にも名前が付いてしまう）
+        const free = nums.filter((m) => !placedNos.has(String(m.no)));
+        c = free.find((m) => (m.roles || []).some((r) => (r.label || '').replace(/\s/g, '') === L)) ||
+          free.find((m) => [m.name, ...(m.roles || []).map((r) => r.name)].some((v) => v && L.length >= 2 && String(v).replace(/\s/g, '').startsWith(L)));
         // 役に表記があればそれを出す。表記がなければ、円の中に書いてあった文字（「グン」など）を残して出す
         if (c) { o.no = undefined; if (labelOf(c)) { delete o.label; shown.add(c.id); } }
       }
