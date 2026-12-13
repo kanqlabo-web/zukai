@@ -8,7 +8,7 @@ import { db, auth } from './db.js';
 import { S, rerender, toast, fmtTime, saveLater, go, pickFile } from './state.js';
 import { readZukaiPdf, importZukai } from './pdfimport.js';
 import { analyzeDocHtml, sliceToHtml, SLICE_TYPE } from './docimport.js';
-import { pickDocHtml, pairFigures } from './gdrive.js';
+import { pickDocHtml, pairFigures, docIdOf } from './gdrive.js';
 import { importDocComments, commentReport, docIdOfClip } from './doccomments.js';
 import { mode } from './db.js';
 import { newDraftFlow, DraftPicker, isEmptyDraft } from './views-draft.js';
@@ -371,6 +371,8 @@ async function importDocIntoTrack(w, d, html, docId = '') {
   const draft = drafts.find((x) => x.id === d);
   const track = draft && (S.d.tracks || []).find((x) => x.id === draft.trackId);
   if (!draft || !track) return;
+  // コピーした内容から元のドキュメントがわからないときは、この稿（なければ同じトラックの新しい稿）を取り込んだドキュメント
+  if (!docId) docId = draft.srcDoc || ((drafts.filter((x) => x.trackId === track.id && x.srcDoc).sort((a, b) => (b.no || 0) - (a.no || 0))[0]) || {}).srcDoc || '';
   const empty = !String(draft.script || '').trim() && !(S.d.blocks || []).some((b) => b.draftId === d);
   const nextNo = Math.max(0, ...drafts.filter((x) => x.trackId === track.id).map((x) => x.no || 0)) + 1;
   const list = result.tracks.map((T, i) => { const figs = T.blocks.reduce((a, b) => a + b.items.filter((it) => it.kind === 'figure').length, 0); return [String(i), `${T.track || 'トラック'}（第${T.draftNo}稿・タイミング${T.blocks.filter((b) => b.cue).length}個${figs ? `・図${figs}枚` : ''}）`]; });
@@ -426,7 +428,18 @@ async function driveTokenFor(tracks) {
 }
 // 取り込んだ稿に、コピー元のドキュメントの id を覚えておき（あとで「コメントを取り込む」に使う）、コメントも写す
 async function copyComments(w, docId, draftIds) {
-  if (!docId || !draftIds.length || mode === 'local') return;
+  if (!draftIds.length || mode === 'local') return;
+  if (!docId) {
+    // コピーした内容に元のドキュメントの手がかりがないことがある。URL を聞いて写す（写さなくてもよい）
+    const r = await ask({
+      title: 'ドキュメントのコメントも写しますか', ok: 'コメントを写す', cancel: '写さない',
+      message: 'コピーした内容から、元のGoogleドキュメントがわかりませんでした。ドキュメントのURLを貼ると、コメントも写します。',
+      fields: [{ key: 'url', label: 'GoogleドキュメントのURL', value: '', required: true, placeholder: 'https://docs.google.com/document/d/…' }],
+      validate: (v) => (docIdOf(v.url) ? '' : 'GoogleドキュメントのURLを貼ってください'),
+    });
+    if (!r) return;
+    docId = docIdOf(r.url);
+  }
   try { await db.batch(draftIds.map((id) => ({ op: 'update', path: P.doc(w, 'drafts', id), data: { srcDoc: docId } }))); } catch (e) { console.warn(e); }
   try {
     setProgress('ドキュメントのコメントを写しています…');
@@ -494,7 +507,7 @@ async function finishImport(w, work, eps, result, src, note = '', docId = '') {
     setProgress('');
     if (out.cancelled && out.cancelled.length && !out.made.length) { toast('取り込むのをやめました'); return; }
     reportImport(out, `${out.made.length}トラックを取り込みました${out.cancelled && out.cancelled.length ? `（${out.cancelled.map((t) => `「${t}」`).join('')}はやめました）` : ''}`);
-    await copyComments(w, docId, out.made.map((m) => m.draftId));
+    if (src !== 'PDF' || docId) await copyComments(w, docId, out.made.map((m) => m.draftId));
     if (out.made[0]) go(`#/w/${w}/d/${out.made[0].draftId}`);
   } catch (e) {
     setProgress('');
