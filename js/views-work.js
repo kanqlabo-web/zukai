@@ -661,6 +661,7 @@ function RoleListSection(w, cast, roleList) {
           }
           if (!added && !changed) return;
           editRoleList(w, list); S.ui.rolePaste = '';
+          for (const r of list) if (r.label) syncLabelToCast(w, r, r.label);
           toast([added ? `${added}個の役を追加しました` : '', changed ? `${changed}個の表記を書き換えました` : ''].filter(Boolean).join('。'));
         } }, '後ろに追加'))));
 }
@@ -699,7 +700,7 @@ export function CastView() {
     const roles = fn(rolesOf(c).length ? rolesOf(c).map((r) => ({ ...r })) : [{ name: '', label: '' }]).map((r) => {
       const hit = normRole(r.name) && roleList.find((x) => normRole(x.name) === normRole(r.name));
       const n = { ...r };
-      if (hit) n.rid = hit.id; else delete n.rid;
+      if (hit) { n.rid = hit.id; if (!n.label && hit.label) n.label = hit.label; } else delete n.rid;
       return n;
     });
     const n = { ...c, roles };
@@ -740,7 +741,7 @@ export function CastView() {
             c.tag ? h('span', { class: 'muted staff-note' }, '図には出ません')
               : (rolesOf(c).length ? rolesOf(c) : [{ name: '', label: '' }]).map((r, k, all) => h('div', { key: 'r' + k, class: 'role-line' },
                 h('input', { value: r.name, list: 'role-names', placeholder: k ? '兼役' : '（なし）', 'aria-label': k ? '兼役' : '役', oninput: (e) => setRoles(i, (rs) => { rs[k].name = e.target.value; return rs; }), onchange: (e) => addRoleFromCast(c.id, k, e.target.value) }),
-                h('input', { class: 'lbl-in', value: r.label, placeholder: '表記 例：ルー', 'aria-label': 'キャラクターの表記', oninput: (e) => { setRoles(i, (rs) => { rs[k].label = e.target.value; return rs; }); syncLabelToRoles(r, e.target.value); } }),
+                h('input', { class: 'lbl-in', value: r.label || ((roleList.find((x) => linksTo(x)(r)) || {}).label || ''), placeholder: '表記 例：ルー', 'aria-label': 'キャラクターの表記', oninput: (e) => { setRoles(i, (rs) => { rs[k].label = e.target.value; return rs; }); syncLabelToRoles(r, e.target.value); } }),
                 k > 0 ? h('button', { class: 'icon-btn', title: 'この兼役を削除', onclick: () => setRoles(i, (rs) => rs.filter((_, x) => x !== k)) }, '×')
                   : all.length === 1 ? h('button', { class: 'add-role', title: '兼役を追加', 'aria-label': '兼役を追加', onclick: () => setRoles(i, (rs) => [...rs, { name: '', label: '' }]) }, '＋')
                     : h('span', { class: 'icon-sp' })))),
