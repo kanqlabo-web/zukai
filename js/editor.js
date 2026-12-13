@@ -37,7 +37,7 @@ export function openEditor(w, id) {
     zoom: 1, undo: [], redo: [], personCid: null, personRid: null, personFill: 'white', personRing: false, multi: false, lastTap: null,
     filter: 'all', roleVis: {}, focusText: null, fillCount: '', fillMode: null, hmode: null, inline: null, poly: null,
     propagate: false, linkPeople: false, // 図を開くたびに、どちらもオフから始める
-    ghost: ghostPref(),
+    ghost: ghostPref(), swap: swapPref(),
   };
   S.ui.editDiagram = id;
   fingers.clear();
@@ -66,6 +66,9 @@ export function openEditor(w, id) {
 }
 
 // 前の図を薄く重ねるか（この端末で覚えておく。はじめは重ねる）
+// 同じ人と入れ替える（番号・役の付け替え、置いてある人を選んで置く）。ふだんはオフで、同じ人を2人置ける
+function swapPref() { try { return localStorage.getItem('zukai.swap') === '1'; } catch (e) { return false; } }
+function setSwap(v) { E.swap = v; try { localStorage.setItem('zukai.swap', v ? '1' : '0'); } catch (e) { /* noop */ } draw(); }
 function ghostPref() { try { return localStorage.getItem('zukai.ghost') !== '0'; } catch (e) { return true; } }
 function setGhost(v) { E.ghost = v; try { localStorage.setItem('zukai.ghost', v ? '1' : '0'); } catch (e) { /* noop */ } draw(); }
 
@@ -478,7 +481,7 @@ function nextRid(shapes, after) {
 function placeRole(shapes, ix, rid, x, y) {
   const role = ix.roleById[rid];
   if (!role) { E.personRid = null; draw(); return; }
-  const existing = findPersonOfRole(shapes, ix, rid);
+  const existing = E.swap ? findPersonOfRole(shapes, ix, rid) : null;
   if (existing) {
     commit({ [existing.id]: { ...existing, x, y } });
     toast(`「${role.name || role.label}」を移動しました`);
@@ -508,7 +511,7 @@ function setPersonRole(one, rid) {
   const ix = idx();
   if ((base.rid || '') === rid && !base.cid) return;
   const ch = { [one.id]: withRid(base, rid) };
-  const other = rid ? findPersonOfRole(E.shapes, ix, rid, one.id) : null;
+  const other = rid && E.swap ? findPersonOfRole(E.shapes, ix, rid, one.id) : null;
   if (other) {
     ch[other.id] = base.rid && !base.cid ? withRid(other, base.rid) : withCid(other, (personCast(base, ix) || {}).id || '');
     toast('同じ役の人と入れ替えました', 'info', 4000);
@@ -532,7 +535,7 @@ function placePerson(p) {
   }
   if (E.personRid) { placeRole(shapes, ix, E.personRid, x, y); return; }
   if (cid) {
-    const existing = findPersonOf(shapes, cid, ix);
+    const existing = E.swap ? findPersonOf(shapes, cid, ix) : null;
     if (existing) {
       commit({ [existing.id]: { ...existing, x, y } });
       toast(`${ix.byId[cid].no}（${ix.byId[cid].name}）を移動しました`);
@@ -578,7 +581,7 @@ function setPersonNo(one, raw) {
   if (!c || !c.id) { toast(`「${val}」はメンバー一覧にない番号です`, 'error'); draw(); return; }
   if (oldC && oldC.id === c.id) return;
   const ch = { [one.id]: withCid(base, c.id) };
-  const other = findPersonOf(E.shapes, c.id, ix, one.id);
+  const other = E.swap ? findPersonOf(E.shapes, c.id, ix, one.id) : null;
   if (other) {
     ch[other.id] = withCid(other, oldC ? oldC.id : '');
     toast(`このとき「${c.no} ${c.name}」と「${oldC ? oldC.no + ' ' + oldC.name : '番号なしの人'}」を入れ替えました。`, 'info', 5000);
@@ -1679,9 +1682,9 @@ function PersonPanel(shapes) {
     h('p', { class: 'muted small tight' }, '黒い円で囲むのは、役や人として扱うとき・一人ひとりとして見るときです。ふだんの立ち位置は赤の丸付き数字だけにします。'),
     onStage(ix).length ? h('div', { class: 'chips' }, onStage(ix).map((m) => h('button', {
       key: 'c' + m.id, class: 'chip' + (placed.has(m.id) ? ' placed' : '') + (m.id === nextUp ? ' next' : ''),
-      title: roleText(m) + (placed.has(m.id) ? '（配置済み：タップした場所へ移動します）' : ''), onclick: () => { E.personCid = m.id; E.personRid = null; draw(); },
+      title: roleText(m) + (placed.has(m.id) ? (E.swap ? '（配置済み：タップした場所へ移動します）' : '（配置済み：もう1人置きます）') : ''), onclick: () => { E.personCid = m.id; E.personRid = null; draw(); },
     }, h('b', null, m.no), ' ', m.name, rolesOf(m).some((r) => r.label) ? h('small', null, ' ' + rolesOf(m).map((r) => r.label).filter(Boolean).join('・')) : null))) : h('p', { class: 'muted small' }, 'メンバー一覧が空です。ライブラリーページの「メンバー一覧」で入力すると番号を選べます。'),
-    h('p', { class: 'muted small' }, '線を引いた名前は配置済みです。選んでタップすると、その人をタップした場所へ動かします。'),
+    h('p', { class: 'muted small' }, E.swap ? '線を引いた名前は配置済みです。選んでタップすると、その人をタップした場所へ動かします。' : '線を引いた名前は配置済みです。選んでタップすると、同じ人をもう1人置きます（動かしたいときは「同じ人と入れ替える」をオンに）。'),
     h('div', { class: 'panel-actions' },
       h('button', { class: 'btn tiny', onclick: () => { E.personCid = ''; E.personRid = null; draw(); } }, '番号なしの人'),
       h('button', { class: 'btn tiny', onclick: lineUpRest }, '未配置の全員を並べる')),
@@ -1713,7 +1716,7 @@ function RoleChips(shapes, ix) {
       const placed = !!findPersonOfRole(shapes, ix, r.id);
       return h('button', {
         key: 'r' + r.id, class: 'chip role-chip' + (placed ? ' placed' : '') + (E.personRid === r.id ? ' next' : ''),
-        title: (a ? `${a.c.no} ${a.c.name}` : '役者未定') + (placed ? '（配置済み：タップした場所へ移動します）' : ''),
+        title: (a ? `${a.c.no} ${a.c.name}` : '役者未定') + (placed ? (E.swap ? '（配置済み：タップした場所へ移動します）' : '（配置済み：もう1人置きます）') : ''),
         onclick: () => { E.personRid = r.id; draw(); },
       }, r.name || r.label, h('small', null, a ? ' ' + a.c.no : ' 未定'));
     })),
@@ -1938,7 +1941,7 @@ function SelPanel() {
         onchange: (e) => setPersonNo(one, e.target.value),
       }),
       m ? h('span', { class: 'small' }, `${m.name}${roleText(m) ? '（' + roleText(m) + '）' : ''}`) : h('span', { class: 'muted small' }, pr ? '役者未定' : '番号なし')));
-    parts.push(h('p', { class: 'muted small tight' }, 'ほかの人と同じ番号にすると、2人の番号を入れ替えます。'));
+    parts.push(h('p', { class: 'muted small tight' }, E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'));
     if (!pr) parts.push(h('label', { class: 'prop' }, h('span', null, m ? '書き添え' : '役名'),
       h('input', {
         key: 'lb-' + one.id, value: one.label || '', placeholder: m ? '役名の横に足す文字' : '例：村人、兵士', class: 'grow',
@@ -2393,6 +2396,7 @@ function editorMenus(setTool, zoomIn, zoomOut) {
       '-',
       { label: 'あとの図にも反映', checked: E.propagate, onclick: () => setPropPref(!E.propagate) },
       { label: '図と人を連動', checked: E.linkPeople, onclick: () => { E.linkPeople = !E.linkPeople; draw(); } },
+      { label: '同じ人と入れ替える', checked: E.swap, onclick: () => setSwap(!E.swap) },
     ] },
     { label: 'ヘルプ', items: [
       { label: 'キーボード ショートカット', kbd: MOD + '/', onclick: showShortcuts },
@@ -2650,7 +2654,10 @@ export function EditorView() {
           h('span', null, 'あとの図にも反映')),
         h('label', { class: 'prop-toggle', title: '楕円・四角・囲み・線を動かすと、その中（線ならそば）にいる人も一緒に動きます' },
           h('input', { type: 'checkbox', checked: E.linkPeople, onchange: (e) => { E.linkPeople = e.target.checked; draw(); } }),
-          h('span', null, '図と人を連動')))),
+          h('span', null, '図と人を連動')),
+        h('label', { class: 'prop-toggle', title: 'オンにすると、番号や役を付け替えたとき・置いてある人を選んで置いたときに、前にいた同じ人と入れ替え（動かし）ます。オフなら同じ人を2人置けます（赤字で知らせます）' },
+          h('input', { type: 'checkbox', checked: E.swap, onchange: (e) => setSwap(e.target.checked) }),
+          h('span', null, '同じ人と入れ替える')))),
     h('div', { class: 'ed-body' + (strip ? ' has-strip' : '') + (E.hidePanel ? ' no-panel' : '') },
       strip ? Filmstrip(seq, ix) : null,
       h('div', { class: 'ed-canvas-wrap' + (E.tool === 'pan' ? ' panning' : '') },
