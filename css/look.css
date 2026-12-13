@@ -425,3 +425,5 @@
 /* 元のドキュメントからコピーしたコメントの但し書き */
 .cmt-copied { margin: 8px 0 0 36px; padding-top: 8px; border-top: 1px solid #dde3ea; font-size: 12px; font-style: italic; color: #444746; }
 .cmt-side-col .cmt-copied { margin-left: 0; }
+.cmt-fold { display: block; margin: 8px 0 0 36px; font-size: 13px; color: #0b57d0; }
+.cmt-side-col .cmt-fold { margin-left: 0; }

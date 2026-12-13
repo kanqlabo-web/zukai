@@ -16,7 +16,7 @@ import { confirmBox } from './dialog.js';
 import { openContextMenu, MOD } from './menubar.js';
 
 // 画面の状態（ページを移ると閉じる）
-const C = { d: null, open: false, hidden: false, list: false, active: null, compose: null, reply: {}, editing: null };
+const C = { unfold: {}, d: null, open: false, hidden: false, list: false, active: null, compose: null, reply: {}, editing: null };
 function reset(d) { if (C.d !== d) Object.assign(C, { d, open: false, list: false, active: null, compose: null, reply: {}, editing: null }); }
 // 広い画面では、コメントを本文の右に、付けた所の高さにそろえていつも出す（Googleドキュメントと同じ）。狭い画面では下に開く
 // パソコン（マウスで使う端末）は幅に関係なく右に。指だけの端末は、広い画面（タブレットの横向きなど）のときだけ右に
@@ -401,8 +401,7 @@ function Card(c) {
       Menu(c, replyId, by, text)),
     ed && (ed.reply || null) === (replyId || null)
       ? h('div', { class: 'cmt-edit' }, Box(ed.text, (v) => { ed.text = v; }, () => saveEdit(c), () => { C.editing = null; rerender(); }, '', '保存'))
-      : h('div', { class: 'cmt-text' }, text),
-    CopiedNote(by));
+      : h('div', { class: 'cmt-text' }, text));
   return h('div', {
     key: c.id, 'data-cid': c.id, class: 'cmt-card' + (on ? ' on' : '') + (c.done ? ' done' : ''),
     onclick: (e) => { if (e.target.closest('button, textarea, details, a')) return; if (!on) goTo(c); },
@@ -412,8 +411,16 @@ function Card(c) {
     c.done ? h('div', { class: 'cmt-resolved' }, `${(c.doneBy && c.doneBy.name) || ''}さんが解決にしました`) : null,
     body(c.by, c.ts, c.edited, c.text, null),
     // 選んでいないカードは、返信をたたんで件数だけ出す（場所を取らないように）
-    on || !replies.length ? replies.map((r) => h('div', { key: r.id, class: 'cmt-reply' }, body(r.by, r.ts, r.edited, r.text, r.id)))
+    on || !replies.length ? (() => {
+      // 返信が多いときは、間を「他 n件の返信」にたたむ（押すと全部出す）
+      const fold = replies.length > 3 && !C.unfold[c.id];
+      const show = fold ? [replies[0], null, replies[replies.length - 1]] : replies;
+      return show.map((r) => r ? h('div', { key: r.id, class: 'cmt-reply' }, body(r.by, r.ts, r.edited, r.text, r.id))
+        : h('button', { key: 'fold', class: 'linklike cmt-fold', onclick: (e) => { e.stopPropagation(); C.unfold[c.id] = true; rerender(); } }, `他 ${replies.length - 2}件の返信`));
+    })()
       : h('div', { class: 'cmt-more' }, `返信 ${replies.length}件`),
+    // 元のドキュメントからコピーしたものがあれば、いちばん下に1回だけ
+    CopiedNote([c, ...replies].find((x) => x.by && x.by.copied) ? { copied: true } : null),
     on && !c.done ? h('div', { class: 'cmt-reply-box' },
       Box(C.reply[c.id] || '', (v) => { C.reply[c.id] = v; }, () => reply(c), () => { C.reply[c.id] = ''; C.active = null; rerender(); }, '返信する（Ctrl+Enter で送信）', '返信')) : null);
 }
