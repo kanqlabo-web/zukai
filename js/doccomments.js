@@ -133,7 +133,8 @@ export function placeOf(q0, drafts, para = '') {
   return { draftId: first.draft.id, at: { k: 'block', b: blockOrder(first.blocks)[0].id }, lost: true };
 }
 
-const who = (a) => (a && a.displayName ? `（${a.displayName}）` : '');
+// コメントの名前は元のドキュメントで書いた人。copied：コピーしたもの（画面に但し書きを出す）、copiedBy：コピーした人（編集・削除できる）
+const whoBy = (a, me) => ({ name: (a && a.displayName) || '名前なし', email: '', copied: true, copiedBy: me });
 const tsOf = (t) => { const v = Date.parse(t || ''); return Number.isFinite(v) ? v : Date.now(); };
 
 // コメントを写す。draftIds：探す稿（この順に探す）。by：写した人 { name, email }
@@ -162,7 +163,7 @@ export async function importDocComments(w, docId, token, draftIds, by) {
     drafts.push({ draft: { ...draft, id, script: draft.script || '' }, blocks: blocks || [] });
     for (const c of comments || []) if (c.gid) have.set(c.gid, c);
   }
-  const res = { added: 0, already: 0, resolved: 0, lost: 0, skipped: 0, moved: 0 };
+  const res = { added: 0, already: 0, resolved: 0, lost: 0, skipped: 0, moved: 0, renamed: 0 };
   const LOST = /^［元の場所「[^」]*」が見つかりませんでした］\n/;
   const ops = [];
   for (const c of list) {
@@ -171,6 +172,20 @@ export async function importDocComments(w, docId, token, draftIds, by) {
     const q = unescape(c.quotedFileContent && c.quotedFileContent.value);
     const para = paraOf(c);
     const old = have.get(c.id);
+    // 前の形（写した人の名前で、本文の頭に「（書いた人）」）で写したものは、書いた人の名前に直す
+    if (old && old.by && !old.by.copied) {
+      const fix = (t, a) => String(t || '').replace(a && a.displayName ? `（${a.displayName}）` : '\u0000', '');
+      const reps = {};
+      const src = (c.replies || []).filter((r) => !r.deleted && String(r.content || '').trim());
+      for (const [rid, r] of Object.entries(old.replies || {})) {
+        const g = src.find((x) => x.author && String(r.text || '').startsWith(`（${x.author.displayName}）`));
+        reps[rid] = g ? { ...r, text: fix(r.text, g.author), by: whoBy(g.author, old.by) } : r;
+      }
+      const upd = { by: whoBy(c.author, old.by), text: fix(old.text, c.author), replies: reps };
+      ops.push({ op: 'update', path: P.doc(w, 'comments', old.id), data: upd });
+      Object.assign(old, upd);
+      res.renamed++;
+    }
     if (old) {
       // 前に場所が見つからず最初の図解に付けたものは、今度見つかればそこへ移す
       if (LOST.test(old.text || '')) {
@@ -187,9 +202,9 @@ export async function importDocComments(w, docId, token, draftIds, by) {
     const replies = {};
     for (const r of c.replies || []) {
       if (r.deleted || !String(r.content || '').trim()) continue; // 「解決」「再び開く」だけの返信は本文がない
-      replies[newId(8)] = { text: who(r.author) + r.content, by, ts: tsOf(r.createdTime) };
+      replies[newId(8)] = { text: r.content, by: whoBy(r.author, by), ts: tsOf(r.createdTime) };
     }
-    ops.push({ op: 'set', path: P.doc(w, 'comments', newId()), data: { draftId: place.draftId, at: place.at, text: head + who(c.author) + (c.content || ''), by, ts: tsOf(c.createdTime), replies, done: false, gid: c.id } });
+    ops.push({ op: 'set', path: P.doc(w, 'comments', newId()), data: { draftId: place.draftId, at: place.at, text: head + (c.content || ''), by: whoBy(c.author, by), ts: tsOf(c.createdTime), replies, done: false, gid: c.id } });
     res.added++;
   }
   for (let i = 0; i < ops.length; i += 400) await db.batch(ops.slice(i, i + 400));
@@ -198,9 +213,10 @@ export async function importDocComments(w, docId, token, draftIds, by) {
 
 // 結果を一言で
 export function commentReport(r) {
-  if (!r.added && !r.already && !r.moved) return r.resolved ? `写すコメントはありませんでした（解決済み ${r.resolved}件は写しません）` : 'ドキュメントにコメントはありませんでした';
+  if (!r.added && !r.already && !r.moved && !r.renamed) return r.resolved ? `写すコメントはありませんでした（解決済み ${r.resolved}件は写しません）` : 'ドキュメントにコメントはありませんでした';
   const parts = [r.added ? `コメントを${r.added}件写しました` : '新しく写すコメントはありませんでした'];
   if (r.moved) parts.push(`前に場所が見つからなかった${r.moved}件を、元の場所に移しました`);
+  if (r.renamed) parts.push(`写し済みの${r.renamed}件の名前を、元のドキュメントで書いた人に直しました`);
   if (r.already) parts.push(`写し済みの${r.already}件はそのまま`);
   if (r.resolved) parts.push(`解決済みの${r.resolved}件は写していません`);
   if (r.lost) parts.push(`${r.lost}件は付けた文字が見つからず、最初の図解に付けました`);

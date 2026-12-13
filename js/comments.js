@@ -30,7 +30,9 @@ function shown() {
 
 const path = (id) => P.doc(S.route.params.w, 'comments', id);
 const me = () => ({ name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' });
-const mine = (by) => !!(by && S.user && by.email === S.user.email);
+const mine = (by) => !!(by && S.user && S.user.email && (by.email === S.user.email || (by.copiedBy && by.copiedBy.email === S.user.email)));
+// 元のドキュメントからコピーしたコメント・返信の但し書き
+const CopiedNote = (by) => (by && by.copied ? h('div', { class: 'cmt-copied' }, '上のコメントは元のドキュメントからコピーされたものです') : null);
 const fail = () => toast('コメントを保存できませんでした。通信を確かめてください', 'error', 6000);
 
 function draftOf() { return (S.d.drafts || []).find((x) => x.id === S.route.params.d) || null; }
@@ -399,7 +401,8 @@ function Card(c) {
       Menu(c, replyId, by, text)),
     ed && (ed.reply || null) === (replyId || null)
       ? h('div', { class: 'cmt-edit' }, Box(ed.text, (v) => { ed.text = v; }, () => saveEdit(c), () => { C.editing = null; rerender(); }, '', '保存'))
-      : h('div', { class: 'cmt-text' }, text));
+      : h('div', { class: 'cmt-text' }, text),
+    CopiedNote(by));
   return h('div', {
     key: c.id, 'data-cid': c.id, class: 'cmt-card' + (on ? ' on' : '') + (c.done ? ' done' : ''),
     onclick: (e) => { if (e.target.closest('button, textarea, details, a')) return; if (!on) goTo(c); },
@@ -586,6 +589,7 @@ export function WorkCommentsPanel(canOpen) {
       c.done ? h('div', { class: 'cmt-resolved' }, `${(c.doneBy && c.doneBy.name) || ''}さんが解決にしました`) : null,
       Who(c.by, c.ts, c.edited),
       h('div', { class: 'cmt-text' }, c.text),
+      CopiedNote(c.by),
       h('div', { class: 'cmt-more' }, [nr ? `返信 ${nr}件` : '', g.ds.length > 1 && d ? `（${draftName(d)}）` : ''].filter(Boolean).join(' ')));
   };
   return h('aside', { class: 'cmt-panel', 'aria-label': 'コメントの一覧' },
