@@ -1045,7 +1045,10 @@ export function svgToPage(svg, pdf = null) {
     const xs = [x, x + w].map((v) => m[0] * v + m[4]), ys = [y, y + hh].map((v) => m[3] * v + m[5]);
     return { it, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), href: a['xlink:href'] || a.href || '' };
   }).sort((p, q) => (q.x1 - q.x0) * (q.y1 - q.y0) - (p.x1 - p.x0) * (p.y1 - p.y0));
-  const bg = imgs.find((im) => (im.x1 - im.x0) / Math.max(1, im.y1 - im.y0) > 1.8);
+  // 舞台の枠の画像：横長（1.8倍より横長）のいちばん大きい画像。なければ、いちばん大きい画像が少し横長（1.4倍より）ならそれ
+  //（AI などで作った図解の絵を敷いて、その上に人を置いた図。絵の中の舞台の枠は frameOf で探す）
+  const ratio = (im) => (im.x1 - im.x0) / Math.max(1, im.y1 - im.y0);
+  const bg = imgs.find((im) => ratio(im) > 1.8) || (imgs[0] && ratio(imgs[0]) > 1.4 ? imgs[0] : null);
   const vb = (/viewBox="([^"]+)"/.exec(svg) || [])[1];
   const [vx, vy, vw, vh] = vb ? vb.split(/[\s,]+/).map(Number) : [0, 0, 800, 600];
   const frameBox = bg || { x0: vx, y0: vy, x1: vx + vw, y1: vy + vh };
