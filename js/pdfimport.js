@@ -327,7 +327,32 @@ function leftOver(old, d) {
     if (s.pts && s.pts.length) return [s.pts.reduce((a, p) => a + p[0], 0) / s.pts.length, s.pts.reduce((a, p) => a + p[1], 0) / s.pts.length];
     return [0, 0];
   };
-  const near = (a, b) => { const p = pos(a), q = pos(b); return a.t === b.t && Math.abs(p[0] - q[0]) < 15 && Math.abs(p[1] - q[1]) < 15; };
+  // 古い図で「取り込んだ図形」とみなす相手：同じ種類・同じ大きさ（向き）で、少しずれていてもよい（アプリで動かした、取り込みの位置が変わった）
+  const norm = (t) => String(t || '').replace(/\s/g, '');
+  const sim = (a, b, k = 12) => Math.abs((a || 0) - (b || 0)) <= Math.max(k, Math.abs(a || 0) * 0.15);
+  const box = (x) => { const ps = x.pts || []; const xs = ps.map((p) => p[0]), ys = ps.map((p) => p[1]); return ps.length ? [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)] : [0, 0]; };
+  const alike = (a, b) => {
+    if (a.t !== b.t) return false;
+    const p = pos(a), q = pos(b), d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if (a.t === 'text') return norm(a.text) === norm(b.text) && d < 150;
+    if (d > 90) return false;
+    if (a.t === 'ellipse') return sim(a.rx, b.rx) && sim(a.ry, b.ry);
+    if (a.t === 'rect') return sim(a.w, b.w) && sim(a.h, b.h);
+    if (a.x1 != null && b.x1 != null) return sim(a.x2 - a.x1, b.x2 - b.x1, 20) && sim(a.y2 - a.y1, b.y2 - b.y1, 20);
+    if (a.pts && b.pts) { const u = box(a), v = box(b); return sim(u[0], v[0], 20) && sim(u[1], v[1], 20); }
+    return d < 15;
+  };
+  const used = new Set();
+  const near = (n, s) => {
+    if (used.has(n) || !alike(s, n)) return false;
+    // いちばん近い相手だけ（同じ形が2つあるときに取り違えない）
+    const p = pos(s);
+    const dist = (x) => Math.hypot(pos(x)[0] - p[0], pos(x)[1] - p[1]);
+    const best = news.filter((x) => !used.has(x) && alike(s, x)).sort((x, y) => dist(x) - dist(y))[0];
+    if (best !== n) return false;
+    used.add(n);
+    return true;
+  };
   const samePerson = (a, b) => b.t === 'person' && ((a.no && a.no === b.no) || (a.cid && a.cid === b.cid) || (a.rid && a.rid === b.rid));
   const marked = olds.some((s) => s.imp);
   for (const s of olds) {
