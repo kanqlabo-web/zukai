@@ -259,7 +259,7 @@ export function snapWord(t, words) {
   const limit = s.length <= 3 ? 1 : 2;
   return best && bd > 0 && bd <= limit && !tie ? best : s;
 }
-export async function convertDrawing(page, fig, { chars = '', frame = null, words = [] } = {}) {
+export async function convertDrawing(page, fig, { chars = '', frame = null, words = [], labels = [] } = {}) {
   const fr = frame || FRAME_DEFAULT;
   const W = fig.x1 - fig.x0, H = fig.y1 - fig.y0;
   const FX = fr.fx.map((v) => fig.x0 + v * W), FY = fr.fy.map((v) => fig.y0 + v * H);
@@ -303,14 +303,29 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     persons.push({ p, c: ctr(p), d, no: '', seq: p.seq, ring: true, fill: 'white', plain: true });
   }
   // 線で描いた小さな円（中に名前を書いた人）：黒い円の人。中の文字は、あとで名前にする
+  // 円が重なり合っているとき（人の円をくっつけて並べた図）、丸付き数字は、いちばん真ん中に近い円のものにする（隣の円に数えない）
+  const smallCircles = vis.filter((p) => !used.has(p) && p.stroke && isCircle(p) && !isRed(p.sc) && size(p) >= 6 && size(p) <= 40);
+  // 数字がすっぽり入っている円を先に決め、端にかかっているだけの数字は、すっぽり入った数字のない円にだけ入れる（隣の人が円に少しかかっただけの㉒を㉔の円に数えない）
+  const home = new Map();
+  const nums = persons.filter((x) => !x.circle && !x.plain);
+  const dist = (x, p) => Math.hypot(x.c[0] - ctr(p)[0], x.c[1] - ctr(p)[1]);
+  const strict = (x, p) => dist(x, p) + x.d * 0.25 <= size(p) / 2;
+  const hasStrict = new Set(smallCircles.filter((p) => nums.some((x) => strict(x, p))));
+  for (const x of nums) {
+    let best = null, bv = Infinity;
+    const inS = smallCircles.filter((p) => strict(x, p));
+    const cand = inS.length ? inS : smallCircles.filter((p) => !hasStrict.has(p) && dist(x, p) < size(p) / 2);
+    for (const p of cand) { const v = dist(x, p) / (size(p) / 2); if (v < bv) { bv = v; best = p; } }
+    if (best) home.set(x, best);
+  }
   for (const p of vis) {
     if (used.has(p) || !p.stroke || !isCircle(p) || isRed(p.sc)) continue;
     const d = size(p), c = ctr(p);
     if (d < 6 || d > 40) continue;
     // 中に丸付き数字の人が2人以上いる円は、人ではなく図形（「㉔木㉓」の木など）。あとで楕円になり、中の文字はその名前になる
-    if (persons.filter((x) => !x.circle && !x.plain && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) + x.d * 0.25 <= d / 2).length >= 2) continue;
+    if (persons.filter((x) => !x.circle && !x.plain && (home.has(x) ? home.get(x) === p : Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) + x.d * 0.25 <= d / 2)).length >= 2) continue;
     // 丸付き数字が円の中に1つだけ（真ん中からずれていても）：その人のまわりの黒い円。別の人にはしない
-    const within = persons.filter((x) => !x.circle && !x.plain && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) + x.d * 0.25 <= d / 2);
+    const within = persons.filter((x) => !x.circle && !x.plain && (home.has(x) ? home.get(x) === p : Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) + x.d * 0.25 <= d / 2));
     const k = within.length === 1 ? d / within[0].d : 0;
     // 数字の 3 倍より大きい円でも、中に名前（「ダル」など）を書いてあれば、その数字の人の円と名前
     const named = () => vis.some((q) => q !== p && !used.has(q) && q.fill && !q.stroke && !isRed(q.fc) && gray(q.fc) < 0.6 && !isCircle(q) && size(q) < d * 0.7 && Math.hypot(ctr(q)[0] - c[0], ctr(q)[1] - c[1]) < d * 0.4 && q.path.length > 6);
@@ -390,7 +405,12 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     return true;
   };
   // 黒い円の人の中の白い文字（名前）も文字として読む
-  const inDark = (p) => { const c = ctr(p); return persons.some((x) => (x.fill === 'black' || x.plain) && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) < x.d * 0.5 && size(p) < x.d); };
+  const inDark = (p) => {
+    const c = ctr(p);
+    return persons.some((x) => (x.fill === 'black' || x.plain) && ((Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) < x.d * 0.5 && size(p) < x.d) ||
+      // 黒く塗った円の中（数字が円の端にあって、名前が円の真ん中にあるとき）
+      (x.nc && Math.hypot(x.nc[0] - c[0], x.nc[1] - c[1]) < x.nd * 0.5 && size(p) < x.nd)));
+  };
   const textPaths = vis.filter((p) => !used.has(p) && p.fill && !p.stroke && !isRed(p.fc) && (gray(p.fc) < 0.6 || (gray(p.fc) > 0.85 && inDark(p))) && !outlined(p) && (((p.y1 - p.y0) < 18 && (p.x1 - p.x0) < 160) || slanted(p)) && !isCircle(p) && p.path.length > 6);
   const pool = [...new Set([...String(chars || '').normalize('NFKC'), ...COMMON, ...KANA, ...ASCII])].filter((ch) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9ー々]/u.test(ch));
   // 図形描画を PDF でも取り出せたときは、PDF の中の本当の文字を使う（形から読むと、アニ→アユのように間違えることがある）
@@ -426,6 +446,8 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
   };
   const reals = new Map(textPaths.map((p) => [p, realText(p)]));
   const textRefs = textPaths.some((p) => !reals.get(p)) ? await refsFor(pool) : [];
+  const label1 = [...new Set((labels || []).map((v) => String(v || '').replace(/\s/g, '')).filter((v) => [...v].length === 1))];
+  const labelRefs = label1.length && textPaths.some((p) => !reals.get(p)) ? await refsFor(label1) : [];
   for (const p of textPaths) {
     used.add(p);
     const real = reals.get(p);
@@ -510,7 +532,18 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     // 円の中の文字は、その人の名前（縦書きの名前もあるので、行はつなげる）
     const tc = ctr(p);
     const owner = persons.find((x) => (x.circle || x.plain || x.fill === 'black') && Math.hypot(x.c[0] - tc[0], x.c[1] - tc[1]) < x.d * 0.55) ||
-      persons.find((x) => x.nc && Math.hypot(x.nc[0] - tc[0], x.nc[1] - tc[1]) < x.nd * 0.55);
+      persons.filter((x) => x.nc && Math.hypot(x.nc[0] - tc[0], x.nc[1] - tc[1]) < x.nd * 0.55).sort((a, b) => Math.hypot(a.nc[0] - tc[0], a.nc[1] - tc[1]) - Math.hypot(b.nc[0] - tc[0], b.nc[1] - tc[1]))[0];
+    // 人の円の中の1字は、役の表記（1字のもの：「根」「幹」など）のどれかとして読み直す（小さく斜めの字は、ほかの字と読み違えやすい）
+    if (owner && !real && labelRefs.length && out.join('').length === 1) {
+      const r = raster(sp.map((s2) => s2.pts));
+      let best = '', bs = 0;
+      for (const ref of labelRefs) {
+        const a2 = Math.min(r.aspect, ref.aspect) / Math.max(r.aspect, ref.aspect);
+        const v = iou(r.bm, ref.bm) * (0.6 + 0.4 * a2);
+        if (v > bs) { bs = v; best = ref.ch; }
+      }
+      if (best && bs > 0.2) out.splice(0, out.length, best);
+    }
     if (owner) { (owner.texts = owner.texts || []).push({ y: p.y0, x: p.x0, t: out.join('') }); continue; }
     const [tx, ty] = M(ctr(p));
     shapes.push({ t: 'text', text: out.join('\n'), x: Math.round(tx), y: Math.round(ty), size: Math.max(10, Math.round(em * scale)), seq: p.seq, _c: ctr(p), _box: [p.x0, p.y0, p.x1, p.y1], ...(p._rot ? { rot: Math.round((p._rot.a * 180) / Math.PI) } : {}) });
