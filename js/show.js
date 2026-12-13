@@ -8,11 +8,25 @@ import { draftTitle } from './model.js';
 import { workIndex } from './cast.js';
 import { buildRows, highlightRanges, sortBlocks } from './script.js';
 import { DotText, CueTitle, ScriptLines } from './sheet.js';
-import { openEditorAfter } from './editor.js';
 import { canEdit } from './access.js';
 import { icon } from './icons.js';
 import { ShowFigure, ShowMoveButton, MoveSheet, moveEditing, ShowMeSelect, MeNote } from './moves.js';
-import { ShowAudioBar, audioOnNav, audioKey, audioLyricOn, audioSeekLine } from './audio.js';
+import { betaOn } from './beta.js';
+import { PHONE } from './device.js';
+import { PhoneShowBar, PhoneSheets } from './phone-show.js';
+
+// 図の編集と音声（ベータ版）は、使うときだけ読み込む（スマホ版を軽くするため）
+const openEditorAfter = (...a) => import('./editor.js').then((m) => m.openEditorAfter(...a));
+let AU = null;
+const audioMod = () => {
+  if (!AU && betaOn()) { AU = { loading: true }; import('./audio.js').then((m) => { AU = m; rerender(); }); }
+  return AU && !AU.loading ? AU : null;
+};
+const ShowAudioBar = (...a) => { const m = audioMod(); return m ? m.ShowAudioBar(...a) : null; };
+const audioOnNav = (...a) => { const m = audioMod(); return m ? m.audioOnNav(...a) : undefined; };
+const audioKey = (...a) => { const m = audioMod(); return m ? m.audioKey(...a) : false; };
+const audioLyricOn = () => { const m = audioMod(); return m ? m.audioLyricOn() : false; };
+const audioSeekLine = (...a) => { const m = audioMod(); return m ? m.audioSeekLine(...a) : false; };
 
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0) || (a.createdAt || 0) - (b.createdAt || 0);
 const V = { key: '', i: 0, scrolled: -1, side: null };
@@ -44,10 +58,11 @@ function stepsOf(data) {
   return out;
 }
 
-let cache = { data: null, steps: [] };
+// rev：スマホ版で写真メモを足したとき（phone-show.js）に上がる
+let cache = { data: null, rev: 0, steps: [] };
 function steps() {
   const data = S.d.print;
-  if (cache.data !== data) cache = { data, steps: data ? stepsOf(data) : [] };
+  if (cache.data !== data || cache.rev !== (data && data.rev)) cache = { data, rev: data && data.rev, steps: data ? stepsOf(data) : [] };
   return cache.steps;
 }
 
@@ -69,6 +84,7 @@ const prev = () => goTo(V.i - 1);
 function backHref() {
   const d = S.d.print;
   if (!d) return '#/';
+  if (PHONE) return `#/w/${d.w}`; // スマホ版には稿のページがない
   return d.kind === 'd' ? `#/w/${d.w}/d/${d.id}` : `#/w/${d.w}`;
 }
 
@@ -139,20 +155,20 @@ export function ShowView() {
 
   return h('main', { class: 'show side-' + side, tabindex: '-1' },
     h('div', { class: 'show-bar' },
-      h('a', { class: 'btn', href: backHref() }, '← 戻る'),
+      h('a', { class: 'btn', href: backHref(), 'aria-label': '戻る' }, PHONE ? '←' : '← 戻る'),
       h('div', { class: 'show-title' }, title),
       h('div', { class: 'show-nav' },
         h('button', { class: 'btn', disabled: V.i === 0, onclick: prev, title: '前へ（←）' }, '◀'),
         h('span', { class: 'show-count' }, `${V.i + 1} / ${list.length}`),
         h('button', { class: 'btn', disabled: V.i >= list.length - 1, onclick: next, title: '次へ（→）' }, '▶')),
-      Select({
+      PHONE ? null : Select({
         class: 'show-side', title: '説明とテーマ活動の友の位置', value: side,
         onchange: (e) => { V.side = e.target.value === 'auto' ? null : e.target.value; try { localStorage.setItem('zukai.showSide', V.side || ''); } catch (er) { /* noop */ } V.scrolled = -1; rerender(); },
       }, h('option', { value: 'auto' }, '説明の位置：自動'), h('option', { value: 'right' }, '説明の位置：右'), h('option', { value: 'bottom' }, '説明の位置：下')),
       ShowMeSelect(data),
       ShowMoveButton(data, t, s),
-      s.fig && canEdit(data.work) ? h('button', { class: 'btn', title: 'この図を編集する', onclick: () => openEditorAfter(data.w, t.draft.id, s.fig.refId) }, icon('pencil', 16), '図を編集') : null,
-      h('button', { class: 'btn', title: '全画面（F）', onclick: toggleFull }, '全画面')),
+      s.fig && canEdit(data.work) && !PHONE ? h('button', { class: 'btn', title: 'この図を編集する', onclick: () => openEditorAfter(data.w, t.draft.id, s.fig.refId) }, icon('pencil', 16), '図を編集') : null,
+      PHONE ? null : h('button', { class: 'btn', title: '全画面（F）', onclick: toggleFull }, '全画面')),
     ShowAudioBar(data, t, s, AUDIO),
     h('div', { class: 'show-body' },
       h('div', { class: 'show-fig' + (moveEditing() ? ' is-moving' : ''), onclick: (e) => { if (moveEditing()) return; const r = e.currentTarget.getBoundingClientRect(); if (e.clientX - r.left < r.width * 0.35) prev(); else next(); } },
@@ -161,6 +177,7 @@ export function ShowView() {
         s.part ? h('div', { class: 'show-carried' }, `このタイミングの図 ${s.part[0]} / ${s.part[1]}`) : null,
         V.i > 0 && !moveEditing() ? h('div', { class: 'show-arrow left' }, '‹') : null,
         V.i < list.length - 1 && !moveEditing() ? h('div', { class: 'show-arrow right' }, '›') : null),
+      PhoneShowBar(data, t, s, nextOff),
       MoveSheet(data, t, s, idx),
       h('div', { class: 'show-side-pane' },
         h('div', { class: 'show-notes' },
@@ -179,6 +196,7 @@ export function ShowView() {
             class: 'show-row' + (s.b && row.start <= s.off && s.off < row.end ? ' cur' : '') + (row.start > s.off && row.start < nextOff ? ' cur' : ''),
           }, ScriptLines(text, row.lines, hls, { onLine: (e, l) => { if (!audioSeekLine(s.ti, l.start)) jumpToText(s.ti, l.end); } })))
             : h('p', { class: 'muted' }, '（テマ友なし）')))),
+    PhoneSheets(data, t, s, nextOff),
     V.zoom ? h('div', { class: 'show-zoom', onclick: () => { V.zoom = null; rerender(); } },
       h('img', { src: V.zoom.src, alt: V.zoom.cap || '参考写真' }),
       V.zoom.cap ? h('div', { class: 'show-zoom-cap' }, V.zoom.cap) : null) : null);

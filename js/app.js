@@ -1,23 +1,22 @@
 // 起動・ログイン・画面の切り替え
 import { h, render } from './vdom.js';
-import { Select } from './select.js';
 import { db, auth, initDB, mode, onDBError, history } from './db.js';
 import { UndoButtons, undoAll, redoAll } from './undo.js';
 import { S, rerender, setRenderers, toast, go, adminMsg } from './state.js';
-import { HomeView, createSampleWork } from './views-home.js';
-import { WorkView, CastView, ShareView } from './views-work.js';
-import { DraftView, SelectionBar } from './views-draft.js';
-import { EditorView, closeEditor, isEditorOpen, openPendingEditor } from './editor.js';
-import { PrintView, loadPrint, layoutPages, clearPages, autoExport } from './print.js';
 import { P } from './model.js';
 import { DialogView, isDialogOpen, closeDialog } from './dialog.js';
 import { saveMyProfile, handleGroupResult } from './access.js';
-import { setPresence, PresenceBar, paintCarets, paintPointers } from './presence.js';
-import { ShowView, afterShow } from './show.js';
-import { CommentsPanel, paintCommentMarks, WorkCommentsPanel } from './comments.js';
 import { canEdit as canEditWork } from './access.js';
 import { betaOn, setBeta } from './beta.js';
 import { versionLabel, CHANGELOG_URL, watchForUpdate, reloadToLatest } from './version.js';
+import { PHONE, phoneDevice, setPcView } from './device.js';
+
+// 画面のプログラムは起動のときに読み込む（スマホ版は phone.js だけ。編集・取り込み・書き出しのプログラムは読まない）
+// M.Select などは、読み込み終わるまで使わない（S.phase が 'ready' になるのは、読み込み終わってから）
+const M = {};
+const noop = () => {};
+const Select = (...a) => M.Select(...a);
+const loadViews = () => import(PHONE ? './phone.js' : './pc.js').then((m) => Object.assign(M, m));
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -45,15 +44,23 @@ function parseRoute() {
 }
 
 function watch(key, fn) {
-  subs.push(fn((v) => { S.d[key] = v; rerender(); openPendingEditor(); }));
+  subs.push(fn((v) => { S.d[key] = v; rerender(); M.openPendingEditor(); }));
 }
 
 function onRoute() {
   const r = parseRoute();
+  // スマホ版：稿のページ・書き出し・メンバー一覧・共有は開かず、閲覧モードかライブラリーのページへ
+  if (PHONE && S.phase === 'ready') {
+    const { w } = r.params;
+    const to = r.name === 'draft' ? `#/w/${w}/show/d/${r.params.d}`
+      : r.name === 'print' ? `#/w/${w}/show/${r.params.kind}/${r.params.id}`
+        : r.name === 'cast' || r.name === 'people' ? `#/w/${w}` : null;
+    if (to) { location.replace(to); return; }
+  }
   const same = JSON.stringify(r) === JSON.stringify(S.route);
   if (same && subs.length) return;
   // 別のページに移ったら、前のページで開いていたダイアログや図の編集は閉じる
-  if (!same) { closeDialog(); if (isEditorOpen()) closeEditor(true); }
+  if (!same) { closeDialog(); if (M.isEditorOpen()) M.closeEditor(true); }
   S.route = r;
   unsubAll();
   S.d = {};
@@ -70,7 +77,7 @@ function onRoute() {
   }
   // 同時に開いている人の表示：自分の場所を知らせ、ほかの人の場所を読む
   const pw = r.name === 'join' ? null : (w || null);
-  setPresence(pw, { view: r.name, d: d || ((r.name === 'print' || r.name === 'show') && r.params.kind === 'd' ? r.params.id : null), block: null, row: null, g: null, sel: null });
+  M.setPresence(pw, { view: r.name, d: d || ((r.name === 'print' || r.name === 'show') && r.params.kind === 'd' ? r.params.id : null), block: null, row: null, g: null, sel: null });
   if (r.name === 'join') { joinByLink(r.params); return; }
   if (w && r.name !== 'print' && r.name !== 'show') {
     // 参加していないライブラリーは読めない（その場合は「見つかりません」と表示）
@@ -82,6 +89,8 @@ function onRoute() {
   }
   // 練習で送られてきた動きの変更（moves.js）
   if (w && betaOn() && (r.name === 'work' || r.name === 'draft' || r.name === 'show')) watch('moves', (cb) => db.watchList(P.col(w, 'moves'), ['state', 'open'], cb, () => {}));
+  // スマホ版の閲覧モードでは、そのタイミングのコメントを見たり付けたりする
+  if (PHONE && r.name === 'show') watch('comments', (cb) => db.watchList(P.col(w, 'comments'), null, cb, () => {}));
   if (r.name === 'work') watch('comments', (cb) => db.watchList(P.col(w, 'comments'), null, cb, () => {}));
   if (r.name === 'draft') {
     watch('blocks', (cb) => db.watchList(P.col(w, 'blocks'), ['draftId', d], cb, () => { S.d.work = null; rerender(); }));
@@ -94,7 +103,7 @@ function onRoute() {
     // 「書き出す」から来たとき（#…?export）は、すぐに書き出しの画面を出す
     const exp = r.name === 'print' && /\?export\b/.test(location.hash);
     if (exp) window.history.replaceState(window.history.state, '', location.href.replace(/\?export\b/, ''));
-    loadPrint(r.params, r.name === 'show').then((data) => { S.d.print = data; rerender(); if (exp) autoExport(); })
+    M.loadPrint(r.params, r.name === 'show').then((data) => { S.d.print = data; rerender(); if (exp) M.autoExport(); })
       .catch((e) => { S.d.printError = e.message || String(e); rerender(); });
   }
   window.scrollTo(0, 0);
@@ -121,7 +130,7 @@ async function joinByLink({ w, key }) {
 
 // ---------- ログイン ----------
 async function afterLogin(user) {
-  if (!user) setPresence(null);
+  if (!user) M.setPresence(null);
   S.user = user;
   if (!user) { S.phase = 'login'; unsubAll(); rerender(); return; }
   S.phase = 'ready';
@@ -182,8 +191,8 @@ function Header() {
   return h('header', { class: 'topbar' },
     h('nav', { class: 'crumbs' }, crumbs),
     h('div', { class: 'top-right' },
-      r.params.w && work ? PresenceBar() : null,
-      canWrite ? h('div', { class: 'undo-btns' }, UndoButtons('icon-btn')) : null,
+      r.params.w && work && !PHONE ? M.PresenceBar() : null,
+      canWrite && !PHONE ? h('div', { class: 'undo-btns' }, UndoButtons('icon-btn')) : null,
       mode === 'local' ? h('span', { class: 'badge demo', title: 'データはこのブラウザだけに保存されます' }, 'デモモード') : null,
       S.saving ? h('span', { class: 'saving' }, '保存中…') : null,
       S.user ? h('details', { class: 'usermenu' },
@@ -191,7 +200,8 @@ function Header() {
         h('div', { class: 'menu' },
           h('div', { class: 'menu-who' }, S.user.name, h('small', null, S.user.email)),
           mode !== 'local' ? h('button', { class: 'linklike', onclick: () => auth.signOut() }, 'ログアウト') : null,
-          h('label', { class: 'menu-beta', title: 'ためし中の機能（練習で演者が動きの変更を送る）を、この端末で使います' },
+          phoneDevice ? h('button', { class: 'linklike', onclick: () => setPcView(PHONE) }, PHONE ? 'パソコン版の画面で見る' : 'スマホ版の画面に戻す') : null,
+          PHONE ? null : h('label', { class: 'menu-beta', title: 'ためし中の機能（練習で演者が動きの変更を送る）を、この端末で使います' },
             h('input', { type: 'checkbox', checked: betaOn(), onchange: (e) => { setBeta(e.target.checked); S.route = {}; onRoute(); } }),
             h('span', null, 'ベータ版の機能を使う')),
           VersionLink('menu-version'),
@@ -254,28 +264,29 @@ function PageView() {
     S.ui.joinError ? h('a', { class: 'btn primary big', href: '#/' }, 'ホームへ') : null,
   ]);
   const r = S.route;
-  if (r.name === 'print') return PrintView();
-  if (r.name === 'show') return ShowView();
+  if (r.name === 'print') return M.PrintView();
+  if (r.name === 'show') return M.ShowView();
   let page;
-  if (r.name === 'home') page = HomeView();
-  else if (r.name === 'work') page = WorkView();
-  else if (r.name === 'cast') page = CastView();
-  else if (r.name === 'people') page = ShareView();
-  else if (r.name === 'draft') page = DraftView();
-  return [Header(), page, r.name === 'draft' ? SelectionBar() : null, r.name === 'draft' ? CommentsPanel() : null, r.name === 'work' ? WorkCommentsPanel(!!(S.d.work && canEditWork(S.d.work))) : null];
+  if (r.name === 'home') page = M.HomeView();
+  else if (r.name === 'work') page = M.WorkView();
+  else if (r.name === 'cast') page = M.CastView();
+  else if (r.name === 'people') page = M.ShareView();
+  else if (r.name === 'draft') page = M.DraftView();
+  return [Header(), page, r.name === 'draft' ? M.SelectionBar() : null, r.name === 'draft' ? M.CommentsPanel() : null, r.name === 'work' ? M.WorkCommentsPanel(!!(S.d.work && canEditWork(S.d.work))) : null];
 }
 
 function renderPage() {
   document.body.classList.toggle('is-print', S.route.name === 'print' && S.phase === 'ready');
   document.body.classList.toggle('is-show', S.route.name === 'show' && S.phase === 'ready');
   render($app, PageView());
-  if (S.route.name === 'print' && S.phase === 'ready') { if (S.d.print) requestAnimationFrame(() => layoutPages()); } else clearPages();
-  requestAnimationFrame(paintCarets);
-  requestAnimationFrame(paintCommentMarks);
-  requestAnimationFrame(paintPointers);
-  afterShow(); // 描いた直後に（次のフレームまで待つと、図が一瞬新しい位置に出てしまう）
+  if (!M.ready) return; // 画面のプログラムを読み込み中
+  if (S.route.name === 'print' && S.phase === 'ready') { if (S.d.print) requestAnimationFrame(() => M.layoutPages()); } else M.clearPages();
+  requestAnimationFrame(M.paintCarets);
+  requestAnimationFrame(M.paintCommentMarks);
+  requestAnimationFrame(M.paintPointers);
+  M.afterShow(); // 描いた直後に（次のフレームまで待つと、図が一瞬新しい位置に出てしまう）
 }
-export function renderModal() { render($modal, S.ui.editDiagram ? EditorView() : []); requestAnimationFrame(paintPointers); }
+function renderModal() { if (!M.ready) return; render($modal, S.ui.editDiagram ? M.EditorView() : []); requestAnimationFrame(M.paintPointers); }
 function renderToasts() {
   render($toasts, S.toasts.map((t) => h('div', { key: 't' + t.id, class: 'toast ' + t.kind }, t.msg)));
 }
@@ -338,7 +349,8 @@ onDBError((e) => {
   if (handleGroupResult(location.hash)) return;
   rerender();
   try {
-    await initDB();
+    await Promise.all([initDB(), loadViews()]);
+    M.ready = true;
   } catch (e) {
     S.phase = 'error';
     console.error(e);
@@ -349,4 +361,3 @@ onDBError((e) => {
   auth.onChange((u) => afterLogin(u));
 })();
 
-export { createSampleWork, go };

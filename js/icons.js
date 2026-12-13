@@ -24,6 +24,8 @@ const P = {
   photo: 'M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 8.5h.01',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   comment: 'M4 5h16v11H10l-4 3.5V16H4z',
+  camera: 'M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+  send: 'M4 12l16-8-6 16-2.5-6.5z',
   inline: 'M4 4h16M4 20h16M7 8h10v8H7z',
   beside: 'M3 7h8v10H3zM13 7h8v10h-8z',
   fitwidth: 'M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3',

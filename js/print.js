@@ -16,53 +16,8 @@ import { CastTable, Legend, ScriptLines, DotText, CueTitle } from './sheet.js';
 
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0) || (a.createdAt || 0) - (b.createdAt || 0);
 
-// wide：閲覧モード用。稿（kind 'd'）でも同じ話のトラックをすべて並べ（ほかのトラックは最新の稿）、トラックをまたいで見られるようにする
-export async function loadPrint({ w, kind, id }, wide = false) {
-  const [work, episodes, tracks, drafts] = await Promise.all([
-    db.get(P.work(w)), db.list(P.col(w, 'episodes')), db.list(P.col(w, 'tracks')), db.list(P.col(w, 'drafts')),
-  ]);
-  if (!work) throw new Error('ライブラリーが見つかりません');
-  let targets = [];
-  let fileName = '';
-  if (kind === 'd') {
-    const d = drafts.find((x) => x.id === id);
-    if (!d) throw new Error('稿が見つかりません');
-    const t = tracks.find((x) => x.id === d.trackId);
-    const e = t && episodes.find((x) => x.id === t.episodeId);
-    targets = [{ draft: d, track: t, ep: e }];
-    fileName = draftTitle(work, e, t, d);
-    if (wide && t && e) {
-      targets = tracks.filter((x) => x.episodeId === e.id).sort(byOrder).map((x) => {
-        if (x.id === t.id) return { draft: d, track: x, ep: e };
-        const dd = drafts.filter((y) => y.trackId === x.id).sort((a, b) => (b.no || 0) - (a.no || 0))[0];
-        return dd ? { draft: dd, track: x, ep: e } : null;
-      }).filter(Boolean);
-    }
-  } else {
-    const e = episodes.find((x) => x.id === id);
-    if (!e) throw new Error('話が見つかりません');
-    const ts = tracks.filter((t) => t.episodeId === e.id).sort(byOrder);
-    for (const t of ts) {
-      const d = drafts.filter((x) => x.trackId === t.id).sort((a, b) => (b.no || 0) - (a.no || 0))[0];
-      if (d) targets.push({ draft: d, track: t, ep: e });
-    }
-    const nos = [...new Set(targets.map((x) => draftName(x.draft)))];
-    const tnum = (t) => shortTrack(t.title).replace(/^トラ/, '');
-    const range = ts.length ? `${shortTrack(ts[0].title)}${ts.length > 1 ? '-' + tnum(ts[ts.length - 1]) : ''}` : '';
-    fileName = `${e.title}${range}図解結合版${nos.length === 1 ? `_${nos[0]}` : ''}`;
-  }
-  for (const t of targets) {
-    const [blocks, diagrams, images] = await Promise.all([
-      db.list(P.col(w, 'blocks'), ['draftId', t.draft.id]),
-      db.list(P.col(w, 'diagrams'), ['draftId', t.draft.id]),
-      db.list(P.col(w, 'images'), ['draftId', t.draft.id]),
-    ]);
-    t.blocks = blocks;
-    t.diagrams = Object.fromEntries(diagrams.map((g) => [g.id, g]));
-    t.images = Object.fromEntries(images.map((im) => [im.id, im]));
-  }
-  return { work, targets, fileName, w, kind, id, focus: kind === 'd' ? id : null };
-}
+// 読み込みは showdata.js（閲覧モードだけを使うスマホ版が、書き出しのプログラムを読まずに済むよう分けた）
+export { loadPrint } from './showdata.js';
 
 function NoteBlock(t, b, idx) {
   const items = Object.entries(b.items || {}).map(([id, it]) => ({ id, ...it })).sort(byOrder);

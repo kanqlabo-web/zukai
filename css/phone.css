@@ -1,0 +1,52 @@
+/* スマホ版（js/device.js の PHONE のとき。phone.js・phone-show.js）の画面 */
+.ph-page { max-width: 640px; margin: 0 auto; padding: 14px 14px 40px; }
+.ph-h { font-size: 20px; margin: 4px 0 10px; line-height: 1.35; }
+.ph-lead { margin: -4px 0 14px; }
+.ph-ep { margin: 0 0 18px; }
+.ph-ep-h { font-size: 15px; color: var(--ink-2); margin: 0 0 6px; }
+.ph-list { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.ph-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 10px 12px 10px 16px; color: var(--ink); text-decoration: none; border-top: 1px solid var(--line); }
+.ph-row:first-child { border-top: 0; }
+.ph-row:active { background: var(--accent-soft); }
+.ph-row > .ico { color: var(--muted); flex: none; }
+.ph-row-main { flex: 1; min-width: 0; }
+.ph-row-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-row-sub { font-size: 12.5px; color: var(--muted); }
+.ph-count { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; color: var(--accent-2); background: var(--accent-soft); border-radius: 99px; padding: 1px 8px; }
+
+/* 閲覧モードの下の帯：コメント・写真メモ */
+.show:has(.ph-bar) { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+.ph-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
+.ph-act { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; font-weight: 700; color: var(--accent); }
+.ph-act:active { background: var(--accent-soft); }
+.ph-act:disabled { opacity: .6; }
+.ph-badge { min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 12px; line-height: 20px; }
+
+/* コメントの欄（下から出る） */
+.ph-sheet-back { position: fixed; inset: 0; z-index: 30; background: rgba(20,18,40,.35); display: flex; align-items: flex-end; }
+.ph-sheet { width: 100%; max-height: 82vh; max-height: 82dvh; display: flex; flex-direction: column; background: #fff; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+.ph-sheet-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+.ph-sheet-title { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-sheet-body { flex: 1; min-height: 60px; overflow-y: auto; padding: 10px 14px; }
+.ph-cmt { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.ph-who { display: flex; align-items: baseline; gap: 8px; }
+.ph-quote { margin: 4px 0; padding-left: 8px; border-left: 3px solid #f2c94c; color: var(--ink-2); font-size: 13px; }
+.ph-text { white-space: pre-wrap; word-break: break-word; }
+.ph-reply { margin: 8px 0 0 10px; padding-left: 10px; border-left: 2px solid var(--line); }
+.ph-reply-box { display: flex; gap: 6px; margin-top: 8px; }
+.ph-reply-box input { font-size: 16px; }
+.ph-compose { display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px; border-top: 1px solid var(--line); }
+.ph-compose textarea { flex: 1; resize: none; font-size: 16px; } /* 16px 未満だと iPhone で画面が拡大される */
+.ph-compose .btn { min-height: 44px; min-width: 48px; display: inline-flex; align-items: center; justify-content: center; }
+.ph-compose-note { padding: 8px 14px; margin: 0; border-top: 1px solid var(--line); }
+
+/* スマホ版の閲覧モードの上の帯は小さめに（図を大きく見せる） */
+.show:has(.ph-bar) .show-bar { padding: 6px 8px; gap: 6px; flex-wrap: nowrap; }
+.show:has(.ph-bar) .show-bar .btn { min-height: 38px; padding: 4px 12px; }
+.show:has(.ph-bar) .show-title { min-width: 0; font-size: 14px; }
+.show:has(.ph-bar) .show-count { min-width: 52px; font-size: 14px; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .show:has(.ph-bar) { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
+  .ph-bar { padding-top: 5px; padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
+  .ph-act { min-height: 38px; }
+}
