@@ -264,7 +264,8 @@ export function paintCommentMarks() {
     if (c.done) continue;
     const r = rangeOf(c);
     if (!r) continue;
-    (c.id === C.active && commentsOpen() ? on : all).push(r);
+    // 選んでいるコメントの所は濃く（右に並べているときも、一覧を開いているときも）
+    (c.id === C.active && (commentsOpen() || shown()) ? on : all).push(r);
   }
   CSS.highlights.set('zukai-cmt', new Highlight(...all));
   CSS.highlights.set('zukai-cmt-on', new Highlight(...on));
