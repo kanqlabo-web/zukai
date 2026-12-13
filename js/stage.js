@@ -503,9 +503,9 @@ export const canName = (s) => isRegion(s) || (s && s.t === 'line' && s.style !==
 // 文字のまわりを白くふちどって、線が字に重ならないようにする
 const HALO = { stroke: '#fff', 'stroke-width': 5, 'stroke-linejoin': 'round', 'paint-order': 'stroke' };
 const ROLE_FS = 17;
-const NAME_FS = 22;
+export const NAME_FS = 22;
 const LABEL_FONT = FONT;
-function textW(str, fs) {
+export function textW(str, fs) {
   let w = 0;
   for (const ch of String(str)) w += /[\x00-\xff]/.test(ch) ? fs * 0.58 : fs * 1.0;
   return w;

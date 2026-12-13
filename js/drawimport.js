@@ -1,6 +1,7 @@
 // 取り込んだ図形描画（PDFのベクター）を、図解メーカーの図（diagram）として保存する形にする
 import { newId } from './db.js';
-import { LAYER, insideShape, shapeArea, textBox, isRegion, shapeCenter } from './stage.js';
+import { LAYER, insideShape, shapeArea, textBox, isRegion, shapeCenter, NAME_FS, textW } from './stage.js';
+import { packSpots } from './pack.js';
 import { numberCast, roleLink } from './cast.js';
 import { convertDrawing, frameOf, svgToPage } from './drawconv.js';
 
@@ -130,6 +131,18 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
     if (s.t !== 'person' || !s.cid) continue;
     const c = nums.find((x) => x.id === s.cid);
     if (labelOf(c) && (shown.has(c.id) || !byRole.has(c.id))) roleVis[`${c.id}_0`] = shown.has(c.id);
+  }
+  // 図の編集と同じ仕上げ：袖・舞台下の四角（マイク）に入った人は番号順に並べる
+  const numOf = (p) => { const c = p.cid && nums.find((x) => x.id === p.cid); const n = parseInt(p.no || (c && c.no), 10); return Number.isFinite(n) ? n : 1e6; };
+  Object.assign(shapes, packSpots(shapes, ['left', 'right', 'micL', 'micR'], numOf));
+  // 図形の名前を元の場所に置くと人にかぶるときは、自動の位置（人や文字をよける）にする
+  const people = Object.values(shapes).filter((p) => p.t === 'person');
+  for (const s of Object.values(shapes)) {
+    if (!Array.isArray(s.nameOff) || !s.name) continue;
+    const [ax, ay] = shapeCenter(s);
+    const cx = ax + s.nameOff[0], cy = ay + s.nameOff[1];
+    const w = textW(String(s.name), NAME_FS) / 2 + 2, hh = (NAME_FS * 1.15) / 2 + 2;
+    if (people.some((p) => { const r = (p.r || 20) * 0.7; return Math.abs(p.x - cx) < w + r && Math.abs(p.y - cy) < hh + r; })) delete s.nameOff;
   }
   return { shapes, roleVis };
 }
