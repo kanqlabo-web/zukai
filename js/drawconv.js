@@ -1027,10 +1027,12 @@ export function svgToPage(svg, pdf = null) {
   const stack = [[1, 0, 0, 1, 0, 0]];
   const attrsOf = (s) => { const a = {}; const re = /([\w:-]+)="([^"]*)"/g; let x; while ((x = re.exec(s))) a[x[1]] = x[2]; return a; };
   const re = /<(\/?)(g|path|image|clipPath|svg)\b([^>]*?)(\/?)>/g;
-  let x, inClip = 0;
+  let x, inClip = 0, clipId = '';
+  const clips = {}; // 切り抜きの形（id → path の d）。写真のトリミングに使う
   while ((x = re.exec(svg))) {
     const [, close, tag, rest, self] = x;
-    if (tag === 'clipPath') { if (close) inClip--; else if (!self) inClip++; continue; }
+    if (tag === 'clipPath') { if (close) inClip--; else if (!self) { inClip++; clipId = attrsOf(rest).id || ''; } continue; }
+    if (inClip && tag === 'path' && clipId && !clips[clipId]) clips[clipId] = attrsOf(rest).d || '';
     if (tag === 'g') {
       if (close) stack.pop();
       else { const a = attrsOf(rest); const m = mulM(stack[stack.length - 1], parseTransform(a.transform)); if (!self) stack.push(m); }
@@ -1044,8 +1046,23 @@ export function svgToPage(svg, pdf = null) {
   const imgs = items.filter((it) => it.kind === 'image').map((it) => {
     const a = it.a, m = mulM(it.m, parseTransform(a.transform));
     const x = +a.x || 0, y = +a.y || 0, w = +a.width || 0, hh = +a.height || 0;
-    const xs = [x, x + w].map((v) => m[0] * v + m[4]), ys = [y, y + hh].map((v) => m[3] * v + m[5]);
-    return { it, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), href: a['xlink:href'] || a.href || '' };
+    // トリミングした写真：見えているのは切り抜きの形の中だけ（写真の中の割合 crop を覚えて、枠を探すときも切り取る）
+    let bx = [x, x + w], by = [y, y + hh], crop = null;
+    const cid = (/url\(#([^)]+)\)/.exec(a['clip-path'] || '') || [])[1];
+    if (cid && clips[cid] && w > 0 && hh > 0) {
+      const cp = svgD(clips[cid], [1, 0, 0, 1, 0, 0]);
+      const cxs = [], cys = [];
+      for (const c of cp) for (let j = 1; j < c.length; j += 2) { cxs.push(c[j]); cys.push(c[j + 1]); }
+      if (cxs.length) {
+        const nx = [Math.max(x, Math.min(...cxs)), Math.min(x + w, Math.max(...cxs))], ny = [Math.max(y, Math.min(...cys)), Math.min(y + hh, Math.max(...cys))];
+        if (nx[1] - nx[0] > 1 && ny[1] - ny[0] > 1 && (nx[1] - nx[0] < w - 1 || ny[1] - ny[0] < hh - 1)) {
+          bx = nx; by = ny;
+          crop = [(nx[0] - x) / w, (ny[0] - y) / hh, (nx[1] - x) / w, (ny[1] - y) / hh];
+        }
+      }
+    }
+    const xs = bx.map((v) => m[0] * v + m[4]), ys = by.map((v) => m[3] * v + m[5]);
+    return { it, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), href: a['xlink:href'] || a.href || '', crop };
   }).sort((p, q) => (q.x1 - q.x0) * (q.y1 - q.y0) - (p.x1 - p.x0) * (p.y1 - p.y0));
   // 舞台の枠の画像：横長（1.8倍より横長）のいちばん大きい画像。なければ、いちばん大きい画像が少し横長（1.4倍より）ならそれ
   //（AI などで作った図解の絵を敷いて、その上に人を置いた図。絵の中の舞台の枠は frameOf で探す）
@@ -1089,7 +1106,19 @@ export function svgToPage(svg, pdf = null) {
   }
   const T = (v, o) => v * k + o;
   const fig = { kind: 'image', x0: 0, y0: 0, x1: (frameBox.x1 - frameBox.x0) * k, y1: (frameBox.y1 - frameBox.y0) * k, seq: -1 };
-  if (bg && /^data:/.test(bg.href)) fig.load = async () => (await fetch(bg.href)).blob();
+  if (bg && /^data:/.test(bg.href)) {
+    fig.load = async () => {
+      const blob = await (await fetch(bg.href)).blob();
+      if (!bg.crop || typeof createImageBitmap === 'undefined') return blob;
+      // トリミングした写真は、見えている所だけにして枠を探す
+      const bmp = await createImageBitmap(blob);
+      const [a0, b0, a1, b1] = bg.crop;
+      const sx = Math.round(a0 * bmp.width), sy = Math.round(b0 * bmp.height), sw = Math.max(1, Math.round((a1 - a0) * bmp.width)), sh = Math.max(1, Math.round((b1 - b0) * bmp.height));
+      const cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
+      cv.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh);
+      return await new Promise((res) => cv.toBlob((b) => res(b || blob), 'image/png'));
+    };
+  }
   void T;
   // PDF の文字の位置（PDF のページ ＝ 図形描画の全体 ＝ SVG の viewBox）を、上の paths と同じ座標にする
   const texts = [];
