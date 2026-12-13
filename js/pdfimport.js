@@ -296,6 +296,44 @@ export async function drawingPdf(id, token) {
   } catch (e) { console.warn('図形描画を PDF で取り出せませんでした', e); return null; }
 }
 
+// 古い図解 → 新しい図解の対応（同じタイミングの文字の、何番目か）。コメントの at.b を付け直す。図解の文章のコメントは、同じ文字のある文章に
+function relinkComments(w, oldBlocks, newBlocks, comments) {
+  const norm = (t) => String(t || '').replace(/\s/g, '');
+  const order = (bs) => bs.slice().sort((a, b) => ((a.anchor && a.anchor.offset) || 0) - ((b.anchor && b.anchor.offset) || 0) || (a.createdAt || 0) - (b.createdAt || 0));
+  const map = {};
+  const seen = {};
+  const used = new Set();
+  for (const ob of order(oldBlocks)) {
+    const k = norm(ob.cue);
+    const n = (seen[k] = (seen[k] || 0) + 1);
+    let c = 0;
+    const hit = newBlocks.find((nb) => !used.has(nb.id) && norm(nb.cue) === k && ++c === n) || newBlocks.find((nb) => !used.has(nb.id) && norm(nb.cue) === k);
+    if (hit) { map[ob.id] = hit; used.add(hit.id); }
+  }
+  const ops = [];
+  for (const cm of comments) {
+    const at = cm.at || {};
+    if (at.k !== 'note' && at.k !== 'block') continue;
+    const nb = map[at.b];
+    let nat = null;
+    if (nb && at.k === 'note' && at.q) {
+      const e = Object.entries(nb.items).find(([, it]) => it.kind === 'text' && String(it.text || '').includes(at.q));
+      if (e) { const s = e[1].text.indexOf(at.q); nat = { k: 'note', b: nb.id, it: e[0], s, e: s + at.q.length, q: at.q }; }
+    }
+    if (!nat && nb) nat = { k: 'block', b: nb.id };
+    // 同じタイミングが見つからない：文章のコメントなら、どこかの図解の文章にその文字があればそこへ
+    if (!nat && at.q) {
+      for (const b of newBlocks) {
+        const e = Object.entries(b.items).find(([, it]) => it.kind === 'text' && String(it.text || '').includes(at.q));
+        if (e) { const s = e[1].text.indexOf(at.q); nat = { k: 'note', b: b.id, it: e[0], s, e: s + at.q.length, q: at.q }; break; }
+      }
+    }
+    if (!nat && newBlocks.length) nat = { k: 'block', b: newBlocks[0].id };
+    if (nat) ops.push({ op: 'update', path: P.doc(w, 'comments', cm.id), data: { at: nat } });
+  }
+  return ops;
+}
+
 export async function importZukai(w, result, { epId, epTitle, replaceCast, existingEpisodes, tracks, drafts, user, asNewTrack = false, trackName = null, cast = [], roleList = [], vectorize = true, driveToken = null, toTrack = null, toDraftId = null, appendTo = null, replace = false, onProgress = null }, onStep) {
   // replace：toDraftId の稿の中身（テマ友・タイミング・図・写真）を全部消してから入れる。元に戻す（Ctrl+Z）で戻せるよう、履歴に残す
   // appendTo：toDraftId の稿に中身があるとき、その稿の今の内容（{ script, zukaikko, theme }）。テマ友は後ろに足し、タイミングの位置もずらす
@@ -331,6 +369,7 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
       title = `${title}（${k}）`;
     }
     const ops = [];
+    let oldBlocks = [], oldComments = [];
     let trackId;
     let no = 1;
     if (track) {
@@ -354,7 +393,8 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
       if (appendTo.theme) body.theme = appendTo.theme;
     }
     if (track && toDraftId && replace) {
-      const [ob, og, oi] = await Promise.all(['blocks', 'diagrams', 'images'].map((c) => db.list(P.col(w, c), ['draftId', draftId])));
+      const [ob, og, oi, oc] = await Promise.all(['blocks', 'diagrams', 'images', 'comments'].map((c) => db.list(P.col(w, c), ['draftId', draftId]).catch(() => [])));
+      oldBlocks = ob; oldComments = oc;
       for (const x of ob) ops.push({ op: 'remove', path: P.doc(w, 'blocks', x.id) });
       for (const x of og) ops.push({ op: 'remove', path: P.doc(w, 'diagrams', x.id) });
       for (const x of oi) ops.push({ op: 'remove', path: P.doc(w, 'images', x.id) });
@@ -363,6 +403,7 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
     if (track && toDraftId) ops.push({ op: 'update', path: P.doc(w, 'drafts', draftId), data: { ...body, updatedAt: now(), updatedBy: user ? user.name : '' } });
     else ops.push({ op: 'set', path: P.doc(w, 'drafts', draftId), data: { ...emptyDraft(trackId, no, user), ...body } });
     const t0 = now();
+    const newBlocks = [];
     for (let bi = 0; bi < T.blocks.length; bi++) {
       const b = T.blocks[bi];
       const items = {};
@@ -420,8 +461,12 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
         }
       }
       if (!k) items[newId(8)] = { order: 1, kind: 'text', text: '● ' };
-      ops.push({ op: 'set', path: P.doc(w, 'blocks', newId()), data: { draftId, cue: b.cue || '', anchor: { offset: (b.offset || 0) + shift, text: b.anchorText || '' }, ...(b.cueEnd ? { cueEnd: b.cueEnd, anchorEnd: { offset: (b.endOffset != null ? b.endOffset : b.offset || 0) + shift, text: b.endText || '' } } : {}), newRow: true, createdAt: t0 + bi, items } });
+      const nbid = newId();
+      newBlocks.push({ id: nbid, cue: b.cue || '', items });
+      ops.push({ op: 'set', path: P.doc(w, 'blocks', nbid), data: { draftId, cue: b.cue || '', anchor: { offset: (b.offset || 0) + shift, text: b.anchorText || '' }, ...(b.cueEnd ? { cueEnd: b.cueEnd, anchorEnd: { offset: (b.endOffset != null ? b.endOffset : b.offset || 0) + shift, text: b.endText || '' } } : {}), newRow: true, createdAt: t0 + bi, items } });
     }
+    // 置き換え：図解（タイミング）に付いていたコメントを、新しい図解に付け直す（図解の id が変わるので、そのままだと場所がなくなる）
+    if (replace && toDraftId && oldComments.length) ops.push(...relinkComments(w, oldBlocks, newBlocks, oldComments));
     await (replace && toDraftId ? db.batchUndoable(ops) : db.batch(ops));
     made.push({ trackId, draftId, title, no });
   }
