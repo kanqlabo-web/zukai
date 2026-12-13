@@ -39,7 +39,7 @@ async function pickDoc(token) {
 }
 
 // zip を開く（ブラウザの展開機能を使う）
-async function unzip(buf) {
+export async function unzip(buf) {
   const b = new Uint8Array(buf);
   const dv = new DataView(buf);
   let eocd = -1;

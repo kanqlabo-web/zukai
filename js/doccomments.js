@@ -6,6 +6,7 @@
 // ・保存する人は写した人。本文の頭に元の書いた人を「（名前）」で残す
 import { db, newId } from './db.js';
 import { P } from './model.js';
+import { unzip } from './gdrive.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const FIELDS = 'nextPageToken,comments(id,content,createdTime,resolved,deleted,author(displayName),quotedFileContent(value),replies(id,content,createdTime,deleted,author(displayName)))';
@@ -54,8 +55,65 @@ export function findLoose(text, q) {
 // 図解の並び（テマ友の位置の順）
 const blockOrder = (bs) => bs.slice().sort((a, b) => ((a.anchor && a.anchor.offset) || 0) - ((b.anchor && b.anchor.offset) || 0) || (a.createdAt || 0) - (b.createdAt || 0));
 
-// 1つのコメントを付ける場所。drafts：[{ draft, blocks }]（探す順）。{ draftId, at, lost } か null
-export function placeOf(q, drafts) {
+// コメントを付けた段落の文字（Drive の引用は「》」だけのこともあるので、ドキュメントを HTML で書き出して、コメントの印のある段落を見る）
+// 返り値：[{ key: コメントの本文（空白を除く）, para: 段落の文字 }]。書き出せなければ []
+export async function fetchCommentContexts(docId, token) {
+  try {
+    const r = await fetch(`${API}/files/${encodeURIComponent(docId)}/export?mimeType=application%2Fzip`, { headers: { Authorization: 'Bearer ' + token } });
+    if (!r.ok) return [];
+    const files = await unzip(await r.arrayBuffer());
+    const name = Object.keys(files).find((n) => /\.html?$/i.test(n));
+    if (!name) return [];
+    const doc = new DOMParser().parseFromString(new TextDecoder().decode(files[name]), 'text/html');
+    const strip = (el) => { const c = el.cloneNode(true); c.querySelectorAll('a[id^="cmnt"], sup').forEach((a) => a.remove()); return c.textContent.replace(/\u00a0/g, ' '); };
+    const out = [];
+    for (const ref of doc.querySelectorAll('a[id^="cmnt_ref"]')) {
+      const n = ref.id.slice('cmnt_ref'.length);
+      const body = doc.getElementById('cmnt' + n);
+      const p = ref.closest('p, li, td');
+      if (!body || !p) continue;
+      const bp = body.closest('p') || body.parentElement;
+      out.push({ key: strip(bp).replace(/\s/g, ''), para: strip(p).trim() });
+    }
+    return out;
+  } catch (e) { console.warn('コメントの段落を読めませんでした', e); return []; }
+}
+
+const BRACKETS = /[《》≪≫«»〈〉]/g;
+const norm = (t) => String(t || '').replace(/\s/g, '');
+// 段落 para の中の q の場所（段落が text にあれば、その中で q を探す。q がなければ段落全体）
+function within(text, para, q) {
+  const P2 = findLoose(text, para);
+  if (!P2) return null;
+  const inner = q ? findLoose(text.slice(P2[0], P2[1]), q) : null;
+  return inner ? [P2[0] + inner[0], P2[0] + inner[1]] : P2;
+}
+
+// 1つのコメントを付ける場所。drafts：[{ draft, blocks }]（探す順）。para：コメントを付けた段落の文字。{ draftId, at, lost } か null
+export function placeOf(q0, drafts, para = '') {
+  const q = String(q0 || '').replace(BRACKETS, '').trim();
+  // タイミングの行（《…》）に付けたコメントは、そのタイミングの図解に
+  const cue = /^[《≪«]\s*(.*?)\s*[》≫»]/.exec(String(para).trim());
+  if (cue && norm(cue[1])) {
+    for (const { draft, blocks } of drafts) {
+      const b = blockOrder(blocks).find((x) => norm(x.cue) === norm(cue[1])) || blockOrder(blocks).find((x) => norm(x.cue) && (norm(x.cue).startsWith(norm(cue[1])) || norm(cue[1]).startsWith(norm(x.cue))));
+      if (b) return { draftId: draft.id, at: { k: 'block', b: b.id } };
+    }
+  }
+  // 段落の文字で場所を決めて、その中で引用を探す
+  if (para && norm(para).length >= 2) {
+    for (const { draft, blocks } of drafts) {
+      const loc = within(draft.script, para, q);
+      if (loc) return { draftId: draft.id, at: { k: 'script', s: loc[0], e: loc[1], q: draft.script.slice(loc[0], loc[1]) } };
+      for (const b of blockOrder(blocks)) {
+        for (const [it, item] of Object.entries(b.items || {})) {
+          if (item.kind !== 'text') continue;
+          const l2 = within(item.text, para, q);
+          if (l2) return { draftId: draft.id, at: { k: 'note', b: b.id, it, s: l2[0], e: l2[1], q: item.text.slice(l2[0], l2[1]) } };
+        }
+      }
+    }
+  }
   for (const { draft, blocks } of drafts) {
     const loc = findLoose(draft.script, q);
     if (loc) return { draftId: draft.id, at: { k: 'script', s: loc[0], e: loc[1], q: draft.script.slice(loc[0], loc[1]) } };
@@ -82,8 +140,18 @@ const tsOf = (t) => { const v = Date.parse(t || ''); return Number.isFinite(v) ?
 // 返り値：{ added, already, resolved, lost, skipped }
 export async function importDocComments(w, docId, token, draftIds, by) {
   const list = await fetchDocComments(docId, token);
+  const ctx = list.some((c) => !c.resolved && !c.deleted) ? await fetchCommentContexts(docId, token) : [];
+  const usedCtx = new Set();
+  const paraOf = (c) => {
+    const k = norm(c.content);
+    if (!k) return '';
+    const hit = ctx.find((x) => !usedCtx.has(x) && (x.key === k || x.key.startsWith(k.slice(0, 40)) || k.startsWith(x.key.slice(0, 40))) && x.key.length);
+    if (!hit) return '';
+    usedCtx.add(hit);
+    return hit.para;
+  };
   const drafts = [];
-  const have = new Set();
+  const have = new Map(); // gid → 写したコメント
   for (const id of draftIds) {
     const [draft, blocks, comments] = await Promise.all([
       db.get(P.doc(w, 'drafts', id)),
@@ -92,19 +160,30 @@ export async function importDocComments(w, docId, token, draftIds, by) {
     ]);
     if (!draft) continue;
     drafts.push({ draft: { ...draft, id, script: draft.script || '' }, blocks: blocks || [] });
-    for (const c of comments || []) if (c.gid) have.add(c.gid);
+    for (const c of comments || []) if (c.gid) have.set(c.gid, c);
   }
-  const res = { added: 0, already: 0, resolved: 0, lost: 0, skipped: 0 };
+  const res = { added: 0, already: 0, resolved: 0, lost: 0, skipped: 0, moved: 0 };
+  const LOST = /^［元の場所「[^」]*」が見つかりませんでした］\n/;
   const ops = [];
   for (const c of list) {
     if (c.deleted) continue;
     if (c.resolved) { res.resolved++; continue; }
-    if (have.has(c.id)) { res.already++; continue; }
     const q = unescape(c.quotedFileContent && c.quotedFileContent.value);
-    const place = placeOf(q, drafts);
+    const para = paraOf(c);
+    const old = have.get(c.id);
+    if (old) {
+      // 前に場所が見つからず最初の図解に付けたものは、今度見つかればそこへ移す
+      if (LOST.test(old.text || '')) {
+        const pl = placeOf(q, drafts, para);
+        if (pl && !pl.lost) { ops.push({ op: 'update', path: P.doc(w, 'comments', old.id), data: { draftId: pl.draftId, at: pl.at, text: String(old.text).replace(LOST, '') } }); res.moved++; continue; }
+      }
+      res.already++; continue;
+    }
+    const place = placeOf(q, drafts, para);
     if (!place) { res.skipped++; continue; }
     if (place.lost) res.lost++;
-    const head = place.lost && q.trim() ? `［元の場所「${q.trim().slice(0, 40)}」が見つかりませんでした］\n` : '';
+    const shown = (para || q).replace(/\s+/g, ' ').trim().slice(0, 40);
+    const head = place.lost && shown ? `［元の場所「${shown.replace(/」/g, '』')}」が見つかりませんでした］\n` : '';
     const replies = {};
     for (const r of c.replies || []) {
       if (r.deleted || !String(r.content || '').trim()) continue; // 「解決」「再び開く」だけの返信は本文がない
@@ -119,8 +198,9 @@ export async function importDocComments(w, docId, token, draftIds, by) {
 
 // 結果を一言で
 export function commentReport(r) {
-  if (!r.added && !r.already) return r.resolved ? `写すコメントはありませんでした（解決済み ${r.resolved}件は写しません）` : 'ドキュメントにコメントはありませんでした';
+  if (!r.added && !r.already && !r.moved) return r.resolved ? `写すコメントはありませんでした（解決済み ${r.resolved}件は写しません）` : 'ドキュメントにコメントはありませんでした';
   const parts = [r.added ? `コメントを${r.added}件写しました` : '新しく写すコメントはありませんでした'];
+  if (r.moved) parts.push(`前に場所が見つからなかった${r.moved}件を、元の場所に移しました`);
   if (r.already) parts.push(`写し済みの${r.already}件はそのまま`);
   if (r.resolved) parts.push(`解決済みの${r.resolved}件は写していません`);
   if (r.lost) parts.push(`${r.lost}件は付けた文字が見つからず、最初の図解に付けました`);
