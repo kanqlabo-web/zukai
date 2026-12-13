@@ -134,9 +134,9 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
     if (!c) continue;
     if (labelOf(c) && (shown.has(c.id) || !byRole.has(c.id))) roleVis[`${c.id}_0`] = shown.has(c.id);
   }
-  // 図の編集と同じ仕上げ：袖・舞台下の四角（マイク）に入った人は番号順に並べる
+  // 図の編集と同じ仕上げ：舞台下の四角（マイク）に入った人は並べる（袖は図形描画のまま。「袖を整列」で並べられる）
   const numOf = (p) => { const c = p.cid && nums.find((x) => x.id === p.cid); const n = parseInt(p.no || (c && c.no), 10); return Number.isFinite(n) ? n : 1e6; };
-  Object.assign(shapes, packSpots(shapes, ['left', 'right', 'micL', 'micR'], numOf));
+  Object.assign(shapes, packSpots(shapes, ['micL', 'micR'], numOf));
   // 図形の名前を元の場所に置くと人にかぶるときは、自動の位置（人や文字をよける）にする
   const people = Object.values(shapes).filter((p) => p.t === 'person');
   for (const s of Object.values(shapes)) {

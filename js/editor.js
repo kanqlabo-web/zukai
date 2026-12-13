@@ -641,21 +641,27 @@ function fillRegions(regions) {
 // 袖は舞台の左右の枠（x 10〜90 と 910〜990）。重ならないよう、もとの上下の並び順のまま縦に並べる。
 // 入りきらないときは2列の互い違いにし、それでも足りなければ間を詰める
 const WINGS = { left: [10, 90], right: [910, 990] };
-// 袖ははけている所なので、細かい位置は関係ない。人が袖に入った・出たら、その袖の人を番号順に上から詰めて並べる
-// （2人ずつ横に並べ、入りきらなければ間を詰める）
-// 舞台下の四角（ナレーションのマイク）も袖と同じく、入った・出たらその四角の人を並べ直す（js/pack.js）
+// 袖ははけている所なので、細かい位置は関係ない。袖の人は「はける」「袖を整列」を押したときだけ、番号順に上から詰めて並べる
+// （人が袖に入った・出ただけでは並べ直さない。舞台の列から続けて袖に並べることもあるため）
+// 舞台下の四角（ナレーションのマイク）は、人が入った・出たらいつも、その四角の人を並べ直す（js/pack.js）
+const spotNum = () => { const ix = idx(); return (p) => { const n = parseInt(personNo(p, ix), 10); return Number.isFinite(n) ? n : 1e6; }; };
 function packWings(changes) {
   const sides = new Set();
+  const mic = (s) => { const k = spotOf(s); return k === 'micL' || k === 'micR' ? k : null; };
   for (const [id, nw] of Object.entries(changes)) {
     const old = E.shapes[id];
-    if (nw && isPerson(nw) && (!old || old.x !== nw.x || old.y !== nw.y)) { if (spotOf(nw)) sides.add(spotOf(nw)); if (old && spotOf(old)) sides.add(spotOf(old)); }
-    if (!nw && old && spotOf(old)) sides.add(spotOf(old));
+    if (nw && isPerson(nw) && (!old || old.x !== nw.x || old.y !== nw.y)) { if (mic(nw)) sides.add(mic(nw)); if (old && mic(old)) sides.add(mic(old)); }
+    if (!nw && old && mic(old)) sides.add(mic(old));
   }
   if (!sides.size) return changes;
-  const ix = idx();
-  const all = { ...E.shapes, ...changes };
-  const num = (p) => { const n = parseInt(personNo(p, ix), 10); return Number.isFinite(n) ? n : 1e6; };
-  return { ...changes, ...packSpots(all, [...sides], num) };
+  return { ...changes, ...packSpots({ ...E.shapes, ...changes }, [...sides], spotNum()) };
+}
+// 袖を整列：左右の袖にいる人を、番号順に2人ずつ上から並べる
+function alignWings(extra = {}) {
+  const all = { ...merged(), ...extra };
+  const ch = { ...extra, ...packSpots(all, ['left', 'right'], spotNum()) };
+  if (!Object.keys(ch).length) { toast('袖の人はもう並んでいます', 'info', 3000); return; }
+  commit(ch);
 }
 
 function exitPersons() {
@@ -700,7 +706,7 @@ function exitPersons() {
       k = best + 1;
     });
   }
-  commit(ch);
+  alignWings(ch); // はけた人を含めて、袖の人を番号順に並べる
 }
 
 // ---------- 選んだ人の自動入れ替え ----------
@@ -1956,7 +1962,8 @@ function SelPanel() {
     const r = persons.every((s) => (s.r || 20) === (persons[0].r || 20)) ? persons[0].r || 20 : null;
     parts.push(h('div', { class: 'prop' }, h('span', null, '大きさ'), Seg([[15, '小'], [20, '中'], [27, '大']], r, (v) => setProps({ r: v }, (s) => s.t === 'person'))));
     parts.push(h('div', { class: 'panel-actions' },
-      h('button', { class: 'btn small', title: '選んだ人を、近いほうの袖（上手・下手）へ動かします', onclick: exitPersons }, `はける（${persons.length}人）`)));
+      h('button', { class: 'btn small', title: '選んだ人を、近いほうの袖（上手・下手）へ動かします', onclick: exitPersons }, `はける（${persons.length}人）`),
+      h('button', { class: 'btn small', title: '左右の袖にいる人を、番号順に2人ずつ上から並べます', onclick: () => alignWings() }, '袖を整列')));
     const ring = persons.every((s) => !!s.ring === !!persons[0].ring) ? !!persons[0].ring : null;
     parts.push(h('div', { class: 'prop' }, h('span', null, '黒い円'), Seg([[false, 'なし'], [true, 'あり']], ring, (v) => setProps({ ring: v }, (s) => s.t === 'person'))));
     parts.push(h('p', { class: 'muted small tight' }, '黒い円で囲むのは、役や人として扱うとき・一人ひとりとして見るときです。ふだんの立ち位置は赤の丸付き数字だけにします。'));
@@ -2393,6 +2400,7 @@ function editorMenus(setTool, zoomIn, zoomOut) {
     { label: '配置', items: [
       { label: '前面へ移動', kbd: MOD + 'Shift+↑', disabled: !has, onclick: () => reorder(true) },
       { label: '背面へ移動', kbd: MOD + 'Shift+↓', disabled: !has, onclick: () => reorder(false) },
+      { label: '袖を整列', onclick: () => alignWings() },
       '-',
       { label: 'あとの図にも反映', checked: E.propagate, onclick: () => setPropPref(!E.propagate) },
       { label: '図と人を連動', checked: E.linkPeople, onclick: () => { E.linkPeople = !E.linkPeople; draw(); } },
