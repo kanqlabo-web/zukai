@@ -551,9 +551,45 @@ function parseRoles(text) {
   return out;
 }
 
-function RoleListTable(roleList, ix, edit) {
+// 役の一覧とメンバー一覧を、どちらで直してももう一方に反映する
+const curRolesNow = () => S.ui.roleList || roleListOf(S.d.work);
+const curCastNow = () => S.ui.cast || (S.d.work && S.d.work.cast) || [];
+// メンバーの役が、その役か（rid で。なければ役名が同じもの）
+const linksTo = (role) => (r) => !!r && (r.rid === role.id || (!r.rid && !!normRole(r.name) && normRole(r.name) === normRole(role.name)));
+const withRoles = (c, roles) => { const n = { ...c, roles: roles.length ? roles : [{ name: '', label: '' }] }; delete n.role; delete n.label; return n; };
+// 役の一覧の「役者」を選んだとき：前の人からその役を外し、選んだ人の役に足す
+function assignActor(w, roleId, cid) {
+  const role = curRolesNow().find((x) => x.id === roleId);
+  if (!role) return;
+  const hit = linksTo(role);
+  editCast(w, curCastNow().map((c) => {
+    const rs = rolesOf(c);
+    const had = rs.some(hit);
+    if (c.id !== cid) return had ? withRoles(c, rs.filter((r) => !hit(r))) : c;
+    if (had) return c;
+    return withRoles(c, [...rs.filter((r) => normRole(r.name) || r.label), { name: role.name, label: role.label || '', rid: role.id }]);
+  }));
+}
+// 役の一覧で表記を変えたとき：その役のメンバーの表記も変える
+function syncLabelToCast(w, role, label) {
+  const hit = linksTo(role);
+  const cs = curCastNow();
+  if (!cs.some((c) => rolesOf(c).some(hit))) return;
+  editCast(w, cs.map((c) => (rolesOf(c).some(hit) ? withRoles(c, rolesOf(c).map((r) => (hit(r) ? { ...r, label, rid: role.id } : r))) : c)));
+}
+
+function RoleListTable(roleList, ix, edit, cast) {
   if (!roleList.length && !edit) return null;
-  const who = (r) => { const a = ix.byRid[r.id]; return a ? h('span', null, h('b', { class: 'cno' }, a.c.no), ' ', a.c.name || '名前なし') : h('span', { class: 'muted' }, '未定'); };
+  const who = (r) => {
+    const a = ix.byRid[r.id];
+    if (edit) {
+      // 役者を選ぶと、メンバー一覧のその人の役にも入る
+      return h('select', { class: 'who-sel', value: a ? a.c.id : '', 'aria-label': '役者', onchange: (e) => edit.actor(r.id, e.target.value) },
+        h('option', { value: '' }, '未定'),
+        ix.list.filter((c) => c.id && !c.tag).map((c) => h('option', { key: c.id, value: c.id }, `${c.no} ${c.name || '名前なし'}`)));
+    }
+    return a ? h('span', null, h('b', { class: 'cno' }, a.c.no), ' ', a.c.name || '名前なし') : h('span', { class: 'muted' }, '未定');
+  };
   return h('div', { class: 'cast-scroll' }, h('table', { class: 'cast-edit role-list' },
     h('thead', null, h('tr', null, h('th', null, '役'), h('th', null, 'キャラクターの表記'), h('th', null, '役者'), edit ? h('th', null, '') : null)),
     h('tbody', null, roleList.length ? roleList.map((r, i) => h('tr', { key: r.id },
@@ -570,7 +606,12 @@ function RoleListSection(w, cast, roleList) {
   const curRoles = () => S.ui.roleList || roleListOf(S.d.work);
   const curCast = () => S.ui.cast || (S.d.work && S.d.work.cast) || [];
   const edit = {
-    set: (i, patch) => editRoleList(w, curRoles().map((r, j) => (j === i ? { ...r, ...patch } : r))),
+    set: (i, patch) => {
+      const old = curRoles()[i];
+      editRoleList(w, curRoles().map((r, j) => (j === i ? { ...r, ...patch } : r)));
+      if (old && 'label' in patch) syncLabelToCast(w, old, patch.label);
+    },
+    actor: (rid, cid) => assignActor(w, rid, cid),
     // 役名を変えたら、その役を付けたメンバーの役名も一緒に変える
     rename: (i, name) => {
       const list = curRoles(), old = list[i];
@@ -583,8 +624,11 @@ function RoleListSection(w, cast, roleList) {
     },
     remove: async (i) => {
       const r = curRoles()[i];
-      if (!(await confirmBox(`役「${r.name || r.label || '名前なし'}」を一覧から削除しますか？\n図にこの役で置いた人は、番号なしになります。`, { ok: '削除', danger: true }))) return;
+      if (!(await confirmBox(`役「${r.name || r.label || '名前なし'}」を一覧から削除しますか？\nメンバー一覧のこの役も消え、図にこの役で置いた人は、番号なしになります。`, { ok: '削除', danger: true }))) return;
       editRoleList(w, curRoles().filter((x) => x.id !== r.id));
+      const hit = linksTo(r);
+      const cs = curCast();
+      if (cs.some((c) => rolesOf(c).some(hit))) editCast(w, cs.map((c) => (rolesOf(c).some(hit) ? withRoles(c, rolesOf(c).filter((x) => !hit(x))) : c)));
     },
   };
   // メンバー一覧にあって、役の一覧にない役
@@ -598,7 +642,7 @@ function RoleListSection(w, cast, roleList) {
   }
   return h('section', { class: 'panel' },
     h('h2', null, '役の一覧'),
-    h('p', { class: 'muted small' }, '役者がまだ決まっていなくても、ここに役を入れておくと、図の編集画面の「人」から役で置けます（役名が人の横に出ます）。役者が決まったら、上のメンバー一覧の「役」にその役名を入れると、役で置いた人が自動でその人の番号になります。'),
+    h('p', { class: 'muted small' }, '役者がまだ決まっていなくても、ここに役を入れておくと、図の編集画面の「人」から役で置けます（役名が人の横に出ます）。役者が決まったら、ここの「役者」で選ぶか、上のメンバー一覧の「役」にその役名を入れると、役で置いた人が自動でその人の番号になります。役名・表記・役者は、どちらの一覧で直してももう一方に反映されます。'),
     RoleListTable(roleList, ix, edit),
     h('div', { class: 'actions' },
       h('button', { class: 'btn', onclick: () => editRoleList(w, [...curRoles(), { id: newId(8), name: '', label: '' }]) }, '＋ 役を追加'),
@@ -662,6 +706,21 @@ export function CastView() {
     delete n.role; delete n.label;
     return n;
   }));
+  // メンバーの役に、役の一覧にない役名を入れたら（入力を終えたとき）、役の一覧にも足す
+  const addRoleFromCast = (cid, k, value) => {
+    const name = String(value || '').trim();
+    if (!normRole(name) || curRolesNow().some((x) => normRole(x.name) === normRole(name))) return;
+    const c0 = curCastNow().find((c) => c.id === cid);
+    const nr = { id: newId(8), name, label: (c0 && rolesOf(c0)[k] && rolesOf(c0)[k].label) || '' };
+    editRoleList(w, [...curRolesNow(), nr]);
+    editCast(w, curCastNow().map((c) => (c.id === cid ? withRoles(c, rolesOf(c).map((x, j) => (j === k ? { ...x, rid: nr.id } : x))) : c)));
+  };
+  // メンバーの表記を変えたら、役の一覧のその役の表記も変える
+  const syncLabelToRoles = (r, label) => {
+    const list = curRolesNow();
+    const role = list.find((x) => linksTo(x)(r));
+    if (role && role.label !== label) editRoleList(w, list.map((x) => (x.id === role.id ? { ...x, label } : x)));
+  };
   const dragging = S.ui.castDrag;
   return h('main', { class: 'page narrow' },
     h('div', { class: 'page-head' }, h('h1', null, 'メンバー一覧'),
@@ -680,8 +739,8 @@ export function CastView() {
           h('td', { class: 'roles-cell' },
             c.tag ? h('span', { class: 'muted staff-note' }, '図には出ません')
               : (rolesOf(c).length ? rolesOf(c) : [{ name: '', label: '' }]).map((r, k, all) => h('div', { key: 'r' + k, class: 'role-line' },
-                h('input', { value: r.name, list: 'role-names', placeholder: k ? '兼役' : '（なし）', 'aria-label': k ? '兼役' : '役', oninput: (e) => setRoles(i, (rs) => { rs[k].name = e.target.value; return rs; }) }),
-                h('input', { class: 'lbl-in', value: r.label, placeholder: '表記 例：ルー', 'aria-label': 'キャラクターの表記', oninput: (e) => setRoles(i, (rs) => { rs[k].label = e.target.value; return rs; }) }),
+                h('input', { value: r.name, list: 'role-names', placeholder: k ? '兼役' : '（なし）', 'aria-label': k ? '兼役' : '役', oninput: (e) => setRoles(i, (rs) => { rs[k].name = e.target.value; return rs; }), onchange: (e) => addRoleFromCast(c.id, k, e.target.value) }),
+                h('input', { class: 'lbl-in', value: r.label, placeholder: '表記 例：ルー', 'aria-label': 'キャラクターの表記', oninput: (e) => { setRoles(i, (rs) => { rs[k].label = e.target.value; return rs; }); syncLabelToRoles(r, e.target.value); } }),
                 k > 0 ? h('button', { class: 'icon-btn', title: 'この兼役を削除', onclick: () => setRoles(i, (rs) => rs.filter((_, x) => x !== k)) }, '×')
                   : all.length === 1 ? h('button', { class: 'add-role', title: '兼役を追加', 'aria-label': '兼役を追加', onclick: () => setRoles(i, (rs) => [...rs, { name: '', label: '' }]) }, '＋')
                     : h('span', { class: 'icon-sp' })))),
