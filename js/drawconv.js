@@ -307,6 +307,8 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     if (used.has(p) || !p.stroke || !isCircle(p) || isRed(p.sc)) continue;
     const d = size(p), c = ctr(p);
     if (d < 6 || d > 40) continue;
+    // 中に丸付き数字の人が2人以上いる円は、人ではなく図形（「㉔木㉓」の木など）。あとで楕円になり、中の文字はその名前になる
+    if (persons.filter((x) => !x.circle && !x.plain && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) + x.d * 0.25 <= d / 2).length >= 2) continue;
     // 丸付き数字が円の中に1つだけ（真ん中からずれていても）：その人のまわりの黒い円。別の人にはしない
     const within = persons.filter((x) => !x.circle && !x.plain && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) + x.d * 0.25 <= d / 2);
     const k = within.length === 1 ? d / within[0].d : 0;

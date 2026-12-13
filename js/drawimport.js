@@ -147,13 +147,7 @@ async function toDiagram(list, { cast = [], roleList = [] } = {}) {
     const [ax, ay] = shapeCenter(s);
     const cx = ax + s.nameOff[0], cy = ay + s.nameOff[1];
     const w = textW(String(s.name), NAME_FS) / 2 + 2, hh = (NAME_FS * 1.15) / 2 + 2;
-    // 人が名前に半分以上かかるときだけ（「㉔木㉓」のように、すぐ横に並んでいるだけなら元の場所のまま）
-    const hit = (p) => {
-      const r = (p.r || 20) * 0.7;
-      const ox = w + r - Math.abs(p.x - cx), oy = hh + r - Math.abs(p.y - cy);
-      return ox > Math.min(w, r) && oy > Math.min(hh, r);
-    };
-    if (people.some(hit)) delete s.nameOff;
+    if (people.some((p) => { const r = (p.r || 20) * 0.7; return Math.abs(p.x - cx) < w + r && Math.abs(p.y - cy) < hh + r; })) delete s.nameOff;
   }
   return { shapes, roleVis };
 }
@@ -183,6 +177,13 @@ function nameRegions(list) {
     if (regions.some((o) => o !== r && shapeArea(o) < shapeArea(r) && insideShape(r, o.x, o.y))) continue;
     if (!got.has(r)) got.set(r, []);
     got.get(r).push(s);
+  }
+  // 縦書きで図形の下（上）に少しはみ出した字（「石こ」＋「ろ」）も、すぐ上下に並んでいればその名前に入れる
+  for (const s of list) {
+    if (s.t !== 'text' || s.drop || s.rot || !String(s.text || '').trim() || [...got.values()].some((ts) => ts.includes(s))) continue;
+    for (const [, ts] of got) {
+      if (ts.some((t) => Math.abs(t.x - s.x) < (t.size || 16) * 0.5 && Math.abs(t.y - s.y) < ((t.size || 16) + (s.size || 16)) * 0.8)) { ts.push(s); break; }
+    }
   }
   for (const [r, ts] of got) {
     ts.sort((a, b) => a.y - b.y || a.x - b.x);
