@@ -9,6 +9,7 @@ import { S, rerender, toast, fmtTime, saveLater, go, pickFile } from './state.js
 import { readZukaiPdf, importZukai } from './pdfimport.js';
 import { analyzeDocHtml, sliceToHtml, SLICE_TYPE } from './docimport.js';
 import { pickDocHtml, pairFigures } from './gdrive.js';
+import { importDocComments, commentReport, docIdOfClip } from './doccomments.js';
 import { mode } from './db.js';
 import { newDraftFlow, DraftPicker, isEmptyDraft } from './views-draft.js';
 import { P, draftName, createEpisode, createTrack, copyDraft, deleteDraft, deleteTrack, deleteEpisode, parseCast } from './model.js';
@@ -265,7 +266,7 @@ async function pasteDocFlow(w, work, eps) {
   });
 }
 
-export async function importDocHtml(w, work, eps, html) {
+export async function importDocHtml(w, work, eps, html, docId = '') {
   if (S.ui.importing) return;
   let result;
   try { result = analyzeDocHtml(html); } catch (e) { toast('読み取れませんでした: ' + (e.message || e), 'error', 8000); return; }
@@ -275,7 +276,7 @@ export async function importDocHtml(w, work, eps, html) {
   }
   const remoteImgs = (html.match(/<img\b[^>]*src="https?:/gi) || []).length;
   await finishImport(w, work, eps, result, 'ドキュメント', remoteImgs && mode !== 'local'
-    ? `コピーした内容に図が${remoteImgs}個あります。図形描画はコピーでは取り込めないことがあります。Googleドキュメントの画面で Ctrl+A → Ctrl+C してから貼り付けると、図形描画も取り込めます。` : '');
+    ? `コピーした内容に図が${remoteImgs}個あります。図形描画はコピーでは取り込めないことがあります。Googleドキュメントの画面で Ctrl+A → Ctrl+C してから貼り付けると、図形描画も取り込めます。` : '', docId);
 }
 
 // ライブラリーのページで Ctrl+V したら、Googleドキュメントの図解として取り込む
@@ -342,7 +343,7 @@ document.addEventListener('paste', (e) => {
   if (!html || !/<table/i.test(html)) return;
   e.preventDefault();
   const eps = (S.d.episodes || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
-  importDocHtml(S.route.params.w, S.d.work, eps, html);
+  importDocHtml(S.route.params.w, S.d.work, eps, html, docIdOfClip(e.clipboardData));
 });
 
 // トラック（稿）のページで Ctrl+V したら、Googleドキュメントの図解を、このトラックに取り込む
@@ -355,9 +356,9 @@ document.addEventListener('paste', (e) => {
   if (slice) { const h2 = sliceToHtml(slice, html); if (h2 && /<table/i.test(h2)) html = h2; }
   if (!html || !/<table/i.test(html)) return;
   e.preventDefault();
-  importDocIntoTrack(S.route.params.w, S.route.params.d, html);
+  importDocIntoTrack(S.route.params.w, S.route.params.d, html, docIdOfClip(e.clipboardData));
 });
-async function importDocIntoTrack(w, d, html) {
+async function importDocIntoTrack(w, d, html, docId = '') {
   let result;
   try { result = analyzeDocHtml(html); } catch (e) { toast('読み取れませんでした: ' + (e.message || e), 'error', 8000); return; }
   if (!result.tracks.length) {
@@ -397,6 +398,7 @@ async function importDocIntoTrack(w, d, html) {
     });
     setProgress('');
     reportImport(out, r.into === 'replace' ? `${draftName(draft)}を置き換えました（元に戻すボタンや Ctrl+Z で戻せます）` : `「${track.title}」に取り込みました`);
+    await copyComments(w, docId, out.made.map((m) => m.draftId));
     const made = out.made[0];
     if (made && made.draftId !== d) go(`#/w/${w}/d/${made.draftId}`);
   } catch (e) {
@@ -420,6 +422,19 @@ async function driveTokenFor(tracks) {
     return null;
   } finally { setProgress(''); }
 }
+// 取り込んだ稿に、コピー元のドキュメントの id を覚えておき（あとで「コメントを取り込む」に使う）、コメントも写す
+async function copyComments(w, docId, draftIds) {
+  if (!docId || !draftIds.length || mode === 'local') return;
+  try { await db.batch(draftIds.map((id) => ({ op: 'update', path: P.doc(w, 'drafts', id), data: { srcDoc: docId } }))); } catch (e) { console.warn(e); }
+  try {
+    setProgress('ドキュメントのコメントを写しています…');
+    const token = await auth.driveToken(true);
+    const r = await importDocComments(w, docId, token, draftIds, { name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' });
+    if (r.added || r.lost) toast(commentReport(r), 'info', 10000);
+  } catch (e) {
+    toast('コメントは写せませんでした：' + (e.message || e) + '。あとで稿のページの「ファイル」→「Googleドキュメントのコメントを取り込む」で写せます', 'error', 12000);
+  } finally { setProgress(''); }
+}
 // 終わったことと、読めなかった図があればそれを知らせる
 function reportImport(out, okMsg) {
   const f = out.failed || [];
@@ -429,7 +444,7 @@ function reportImport(out, okMsg) {
 }
 
 const trackTitleOf = (t) => String(t || '').replace(/^トラ(?!ック)/, 'トラック');
-async function finishImport(w, work, eps, result, src, note = '') {
+async function finishImport(w, work, eps, result, src, note = '', docId = '') {
   const epGuess = result.tracks[0].ep || '';
   const same = eps.find((e) => e.title === epGuess);
   const castN = result.cast ? result.cast.split('\n').filter(Boolean).length : 0;
@@ -457,6 +472,7 @@ async function finishImport(w, work, eps, result, src, note = '') {
     });
     setProgress('');
     reportImport(out, `${out.made.length}トラックを取り込みました`);
+    await copyComments(w, docId, out.made.map((m) => m.draftId));
     if (out.made[0]) go(`#/w/${w}/d/${out.made[0].draftId}`);
   } catch (e) {
     setProgress('');

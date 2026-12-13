@@ -13,7 +13,9 @@ import { DraftMovesBar } from './moves.js';
 import { confirmBox, ask } from './dialog.js';
 import { MenuBar, MOD, openContextMenu } from './menubar.js';
 import { undoAll, redoAll } from './undo.js';
-import { history } from './db.js';
+import { history, auth, mode } from './db.js';
+import { importDocComments, commentReport } from './doccomments.js';
+import { docIdOf } from './gdrive.js';
 import { CHANGELOG_URL } from './version.js';
 import { canEdit } from './access.js';
 import { workIndex } from './cast.js';
@@ -1257,6 +1259,28 @@ export async function newDraftFlow(w, draft, siblings) {
 }
 
 // Googleドキュメントのようなメニューバー（ファイル・編集・表示・挿入・表示形式・ヘルプ）。中身はこのページのボタンと同じ操作
+// Googleドキュメントについたコメントを、この稿に写す（取り込んだときのドキュメントを覚えていればそれ、なければ URL を聞く）
+async function importCommentsFlow(w, draft) {
+  let docId = draft.srcDoc || '';
+  const r = await ask({
+    title: 'Googleドキュメントのコメントを取り込む', ok: '取り込む',
+    message: '解決していないコメントを、付けた文字の場所に写します。写し済みのコメントは2回は写しません。',
+    detail: '付けた文字がこの稿に見つからないコメントは、最初の図解に付けます。解決済みのコメントは写しません。',
+    fields: [{ key: 'url', label: 'GoogleドキュメントのURL', value: docId ? `https://docs.google.com/document/d/${docId}/edit` : '', required: true, placeholder: 'https://docs.google.com/document/d/…', hint: docId ? 'この稿を取り込んだときのドキュメントです。別のドキュメントから写すときは書き換えてください。' : '' }],
+    validate: (v) => (docIdOf(v.url) ? '' : 'GoogleドキュメントのURLを貼ってください'),
+  });
+  if (!r) return;
+  docId = docIdOf(r.url);
+  try {
+    const token = await auth.driveToken(true);
+    toast('コメントを写しています…', 'info', 4000);
+    const res = await importDocComments(w, docId, token, [draft.id], { name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' });
+    if (docId !== draft.srcDoc) db.update(P.doc(w, 'drafts', draft.id), { srcDoc: docId }).catch(() => {});
+    toast(commentReport(res), 'info', 10000);
+  } catch (e) {
+    toast('コメントを写せませんでした：' + (e.message || e), 'error', 12000);
+  }
+}
 const NOEV = { preventDefault() {} };
 function docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }) {
   const act = docActions(w, d, rows);
@@ -1270,6 +1294,7 @@ function docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }
       { label: '閲覧モード', disabled: empty, onclick: () => go(`#/w/${w}/show/d/${d}`) },
       { label: '書き出す（PDF・Googleドキュメント・Word）', disabled: empty, onclick: () => go(`#/w/${w}/print/d/${d}?export`) },
       { label: '書き出しの表示を見る', disabled: empty, onclick: () => go(`#/w/${w}/print/d/${d}`) },
+      { label: 'Googleドキュメントのコメントを取り込む', disabled: empty || mode === 'local', onclick: () => importCommentsFlow(w, draft) },
       '-',
       ...(() => { const nb = neighborDrafts(d); return [
         { label: nb.prev ? `前のトラック（${nb.prev.track.title || ''}）を開く` : '前のトラックを開く', disabled: !nb.prev, onclick: () => go(`#/w/${w}/d/${nb.prev.draft.id}`) },
