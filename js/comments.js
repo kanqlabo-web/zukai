@@ -572,7 +572,13 @@ function openPendingComment() {
 }
 
 const W = { open: false, track: null };
-const workComments = () => (S.d.comments || []).filter((c) => (S.d.drafts || []).some((d) => d.id === c.draftId));
+// 新しい稿に引き継いだコメントは、元（前の稿）の方を一覧に出さない（同じコメントが二重に並ぶので）
+const visibleComments = () => {
+  const all = S.d.comments || [];
+  const carried = new Set(all.map((c) => c.carriedFrom).filter(Boolean));
+  return all.filter((c) => !carried.has(c.id));
+};
+const workComments = () => visibleComments().filter((c) => (S.d.drafts || []).some((d) => d.id === c.draftId));
 export function WorkCommentsButton() {
   const n = workComments().filter((c) => !c.done).length;
   return h('button', {
@@ -583,7 +589,7 @@ export function WorkCommentsButton() {
 // トラックの行：そのトラック（どの稿でも）の未解決のコメントの数。押すと一覧をそのトラックだけにして開く
 export function TrackCommentChip(trackId) {
   const ids = new Set((S.d.drafts || []).filter((d) => d.trackId === trackId).map((d) => d.id));
-  const n = (S.d.comments || []).filter((c) => !c.done && ids.has(c.draftId)).length;
+  const n = visibleComments().filter((c) => !c.done && ids.has(c.draftId)).length;
   if (!n) return null;
   return h('button', {
     class: 'cmt-chip', title: 'このトラックのコメントを見る', 'aria-label': `このトラックのコメント ${n}件`,
@@ -600,7 +606,7 @@ export function WorkCommentsPanel(canOpen) {
     for (const t of (S.d.tracks || []).filter((x) => x.episodeId === ep.id).sort(byOrder)) {
       if (W.track && t.id !== W.track) continue;
       const ds = (S.d.drafts || []).filter((d) => d.trackId === t.id);
-      const list = (S.d.comments || []).filter((c) => ds.some((d) => d.id === c.draftId)).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      const list = visibleComments().filter((c) => ds.some((d) => d.id === c.draftId)).sort((a, b) => (a.ts || 0) - (b.ts || 0));
       if (list.length) groups.push({ ep, t, ds, list });
     }
   }

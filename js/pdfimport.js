@@ -1,5 +1,5 @@
 import { db, newId } from './db.js';
-import { P, parseCast, emptyDraft } from './model.js';
+import { P, parseCast, emptyDraft, carryComments, carriedComment } from './model.js';
 import { compressImage } from './state.js';
 import { readPdf } from './pdfread.js';
 import { findCue, cueRangeEnd } from './script.js';
@@ -371,11 +371,13 @@ function applyCarry(old, d, kept) {
 }
 
 
-function relinkComments(w, oldBlocks, newBlocks, comments) {
+// newDraftId があれば、前の稿のコメントを新しい稿へ写す（なければ同じコメントの場所を付け直す）
+function relinkComments(w, oldBlocks, newBlocks, comments, newDraftId = null) {
   const map = blockMap(oldBlocks, newBlocks);
   const ops = [];
   for (const cm of comments) {
     const at = cm.at || {};
+    if (newDraftId && at.k === 'script') { ops.push({ op: 'set', path: P.doc(w, 'comments', newId()), data: carriedComment(cm, newDraftId, at) }); continue; }
     if (at.k !== 'note' && at.k !== 'block' && at.k !== 'fig') continue;
     const nb = map[at.b];
     let nat = null;
@@ -400,7 +402,8 @@ function relinkComments(w, oldBlocks, newBlocks, comments) {
       }
     }
     if (!nat && newBlocks.length) nat = { k: 'block', b: newBlocks[0].id };
-    if (nat) ops.push({ op: 'update', path: P.doc(w, 'comments', cm.id), data: { at: nat } });
+    if (nat && newDraftId) ops.push({ op: 'set', path: P.doc(w, 'comments', newId()), data: carriedComment(cm, newDraftId, nat) });
+    else if (nat) ops.push({ op: 'update', path: P.doc(w, 'comments', cm.id), data: { at: nat } });
   }
   return ops;
 }
@@ -458,9 +461,14 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
     }
     const draftId = (track && toDraftId) || newId();
     // 新しい稿に取り込むとき：同じトラックのいちばん新しい稿から、アプリで足した図形を引き継ぐ
-    if (confirmKeep && track && !toDraftId) {
+    let carryFrom = [], carryBlocks = []; // 新しい稿に取り込むとき、前の稿から写すコメントと、その稿の図解
+    if (track && !toDraftId) {
       const prev = (drafts || []).filter((d) => d.trackId === trackId).sort((a, b) => (b.no || 0) - (a.no || 0))[0];
-      if (prev) [prevBlocks, prevDiagrams, prevImages] = await Promise.all(['blocks', 'diagrams', 'images'].map((c) => db.list(P.col(w, c), ['draftId', prev.id]).catch(() => [])));
+      if (prev) {
+        const [pb, pg, pi, pc] = await Promise.all(['blocks', 'diagrams', 'images', 'comments'].map((c) => db.list(P.col(w, c), ['draftId', prev.id]).catch(() => [])));
+        if (confirmKeep) { prevBlocks = pb; prevDiagrams = pg; prevImages = pi; }
+        carryFrom = carryComments(pc); carryBlocks = pb;
+      }
     }
     const body = { script: T.script, zukaikko: T.zukaikko || '', theme: T.theme || '', importedFrom: T.title };
     let shift = 0;
@@ -586,6 +594,8 @@ export async function importZukai(w, result, { epId, epTitle, replaceCast, exist
     }
     // 置き換え：図解（タイミング）に付いていたコメントを、新しい図解に付け直す（図解の id が変わるので、そのままだと場所がなくなる）
     if (replace && toDraftId && oldComments.length) ops.push(...relinkComments(w, oldBlocks, newBlocks, oldComments));
+    // 新しい稿：前の稿のコメントを写す
+    if (carryFrom.length) ops.push(...relinkComments(w, carryBlocks, newBlocks, carryFrom, draftId));
     await (replace && toDraftId ? db.batchUndoable(ops) : db.batch(ops));
     made.push({ trackId, draftId, title, no });
   }

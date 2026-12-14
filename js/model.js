@@ -66,6 +66,15 @@ export function emptyDraft(trackId, no, user) {
 // opts.label：新しい稿の名前（なければ「第〇稿」）
 // opts.keepBlue：青字をそのままにする（前の稿で青だったところを、新しい稿でも青のままにする）。
 //   しないときは、前の稿の青字（自動の青字・手で付けた青）は黒になる。ピンク・赤・灰色・太字・塗りはそのまま
+// 新しい稿に引き継ぐコメント（解決済みは前の稿に残す）
+export const CARRY_DONE = false;
+export const carryComments = (list) => (list || []).filter((c) => CARRY_DONE || !c.done);
+// 引き継いだコメント：元のコメントの id を carriedFrom に控える（ライブラリーの一覧で二重に出さない）
+export function carriedComment(c, draftId, at) {
+  const { id, ...rest } = c;
+  return { ...rest, draftId, at, carriedFrom: id };
+}
+
 export async function copyDraft(w, draftId, user, opts = {}) {
   const src = await db.get(P.doc(w, 'drafts', draftId));
   if (!src) throw new Error('元の稿が見つかりません');
@@ -78,11 +87,13 @@ export async function copyDraft(w, draftId, user, opts = {}) {
     ...src, no, label, createdAt: now(), updatedAt: now(), updatedBy: user.name, copiedFrom: draftId, updMark: true, updShow: true,
     scriptMarks: opts.keepBlue ? (src.scriptMarks || []) : noBlue(src.scriptMarks),
   } }];
-  const [blocks, diagrams, images] = await Promise.all([
+  const [blocks, diagrams, images, comments] = await Promise.all([
     db.list(P.col(w, 'blocks'), ['draftId', draftId]),
     db.list(P.col(w, 'diagrams'), ['draftId', draftId]),
     db.list(P.col(w, 'images'), ['draftId', draftId]),
+    db.list(P.col(w, 'comments'), ['draftId', draftId]).catch(() => []),
   ]);
+  const bmap = {}; // 前の稿の図解の id → 新しい稿の図解の id（コメントを付け直すため）
   const map = {};
   for (const g of diagrams) {
     const id = newId(); map[g.id] = id;
@@ -129,7 +140,14 @@ export async function copyDraft(w, draftId, user, opts = {}) {
       // 前の稿で「図解修正済み」だった図は、新しい稿でもそのまま
       if (u && it.kind === 'diagram' && u.diagram(k, it.refId)) rest.orig.dias[k] = 'changed';
     }
-    ops.push({ op: 'set', path: P.doc(w, 'blocks', newId()), data: { ...rest, items, draftId: nd } });
+    bmap[b.id] = newId();
+    ops.push({ op: 'set', path: P.doc(w, 'blocks', bmap[b.id]), data: { ...rest, items, draftId: nd } });
+  }
+  // コメントも新しい稿へ写す（図解の中の項目の id は同じなので、図解の id だけ付け替える）
+  for (const c of carryComments(comments)) {
+    const at = { ...(c.at || {}) };
+    if (at.b) at.b = bmap[at.b] || at.b;
+    ops.push({ op: 'set', path: P.doc(w, 'comments', newId()), data: carriedComment(c, nd, at) });
   }
   await db.batch(ops);
   return nd;
