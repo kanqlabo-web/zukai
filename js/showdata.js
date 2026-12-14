@@ -1,5 +1,6 @@
 // 書き出し・閲覧モードで使う、話や稿の中身をまとめて読む（print.js から分けた。書き出しのプログラムを読み込まずに使える）
 import { db } from './db.js';
+import { rerender } from './state.js';
 import { P, draftTitle, draftName, shortTrack } from './model.js';
 
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0) || (a.createdAt || 0) - (b.createdAt || 0);
@@ -39,15 +40,23 @@ export async function loadPrint({ w, kind, id }, wide = false) {
     const range = ts.length ? `${shortTrack(ts[0].title)}${ts.length > 1 ? '-' + tnum(ts[ts.length - 1]) : ''}` : '';
     fileName = `${e.title}${range}図解結合版${nos.length === 1 ? `_${nos[0]}` : ''}`;
   }
-  for (const t of targets) {
-    const [blocks, diagrams, images] = await Promise.all([
+  // トラックごとの中身は、全部のトラックを同時に読む（前は1つずつ順番に読んでいて、トラックが多い話ほど待たされた）
+  await Promise.all(targets.map(async (t) => {
+    const [blocks, diagrams] = await Promise.all([
       db.list(P.col(w, 'blocks'), ['draftId', t.draft.id]),
       db.list(P.col(w, 'diagrams'), ['draftId', t.draft.id]),
-      db.list(P.col(w, 'images'), ['draftId', t.draft.id]),
     ]);
     t.blocks = blocks;
     t.diagrams = Object.fromEntries(diagrams.map((g) => [g.id, g]));
-    t.images = Object.fromEntries(images.map((im) => [im.id, im]));
-  }
-  return { work, targets, fileName, w, kind, id, focus: kind === 'd' ? id : null };
+    t.images = {};
+  }));
+  // 写真（1枚数百KB）は重いので、閲覧モード（wide）では待たずに先に開き、届いたら写真を出す。書き出しは全部そろうまで待つ
+  const loadImages = () => Promise.all(targets.map(async (t) => {
+    const images = await db.list(P.col(w, 'images'), ['draftId', t.draft.id]);
+    Object.assign(t.images, Object.fromEntries(images.map((im) => [im.id, im])));
+  }));
+  const data = { work, targets, fileName, w, kind, id, focus: kind === 'd' ? id : null };
+  if (!wide) { await loadImages(); return data; }
+  loadImages().then(() => { data.rev = (data.rev || 0) + 1; rerender(); }).catch(() => {});
+  return data;
 }
