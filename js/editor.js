@@ -1924,28 +1924,28 @@ function SelPanel() {
     const pr = personRole(one, ix);
     // だれか：番号と名前・役を1行で
     parts.push(Sec('だれ'));
-    parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
+    if (!pr) parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
       h('input', {
         key: 'no-' + one.id + '-' + personNo(one, ix), value: personNo(one, ix), class: 'num-in', inputmode: 'numeric', 'aria-label': '番号',
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
         onchange: (e) => setPersonNo(one, e.target.value),
       }),
-      m ? h('span', { class: 'who-name' }, m.name || '名前なし', roleText(m) ? h('small', null, `（${roleText(m)}）`) : null) : h('span', { class: 'muted small' }, pr ? '役者未定' : '番号なし')));
+      m ? h('span', { class: 'who-name' }, m.name || '名前なし') : h('span', { class: 'muted small' }, '番号なし')));
     if (ix.roles.length || one.rid) {
       parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。'),
         Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => setPersonRole(one, e.target.value) },
-          h('option', { value: '' }, '（役で置かない）'),
+          h('option', { value: '' }, m && !pr && roleText(m) ? `${roleText(m)}（メンバーの役）` : '（役で置かない）'),
           ix.roles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
       // 役者をここで替える（すべての図とメンバー一覧に反映）
       if (pr) {
         parts.push(h('div', { class: 'prop' }, PLabel('役者', '役者を替えると、この役で置いたすべての図の人とメンバー一覧が一緒に変わります（図の「元に戻す」では戻りません）。'),
           Select({ redraw: draw, value: pr.c ? pr.c.id : '', onchange: (e) => setActor(pr.role, e.target.value) },
             h('option', { value: '' }, '未定'),
-            onStage(ix).map((c) => h('option', { key: c.id, value: c.id }, `${c.no} ${c.name || '名前なし'}${roleText(c) ? '（' + roleText(c) + '）' : ''}`)))));
+            onStage(ix).map((c) => h('option', { key: c.id, value: c.id }, `${c.no} ${c.name || '名前なし'}`)))));
       }
     }
     // この図だけの役名（メンバーで置いた人。役の一覧・メンバー一覧には載らない）
-    if (m && one.ring) {
+    if (m && !pr && one.ring) {
       parts.push(h('div', { class: 'prop' }, PLabel('この図の役', 'その場面にしか出ないモブなどに。入れると、メンバー一覧の役名の代わりにこの役名が出ます。役の一覧・メンバー一覧には載りません。'),
         h('input', {
           key: 'sr-' + one.id, value: one.sceneRole || '', placeholder: '例：村人（この図だけ）', class: 'grow', 'aria-label': 'この図の役',

@@ -868,3 +868,4 @@ a.tlink { color: #1155cc; text-decoration: underline; word-break: break-all; }
 .ed-panel .prop .who-name small { font-weight: 400; color: var(--muted); margin-left: 2px; }
 .ed-panel .prop .num-in { width: 64px; }
 .ed-panel .prop.filter-bar:not(.col) > .plabel { width: auto; flex: 0 0 auto; }
+.ed-panel .prop .who-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0; }
