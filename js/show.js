@@ -203,7 +203,7 @@ export function ShowView() {
         h('div', { class: 'show-notes' },
           MeNote(data, t, s, idx, prevShapes),
           s.b && s.b.cue ? CueTitle(s.b.cue, false, s.b.cueEnd) : h('div', { class: 'cue muted' }, s.b ? '（タイミングの語句なし）' : ''),
-          (s.texts || []).map((it) => h('div', { key: it.id, class: 'p-text' }, DotText(it.text, null, it.marks))),
+          (s.texts || []).map((it) => h('div', { key: it.id, class: 'p-text', 'data-it': it.id }, DotText(it.text, null, it.marks))),
           (s.imgs || []).length ? h('div', { class: 'show-photos' }, s.imgs.map((it) => {
             const im = t.images[it.refId];
             if (!im) needImage(data, t, it.refId);
@@ -258,8 +258,12 @@ document.addEventListener('keydown', (e) => {
 });
 
 // スマホ：図を左右にスワイプ
-let tx = null, ty = null;
+let tx = null, ty = null, tt = 0, tapOk = false;
 document.addEventListener('touchstart', (e) => {
+  // スマホ版：解説の欄を軽くタップしても送る（文字を選んでいるとき・写真やリンクの上は除く）
+  const sel = window.getSelection && window.getSelection();
+  tapOk = PHONE && !!e.target.closest('.show-notes') && !e.target.closest('img, a, button') && !(sel && !sel.isCollapsed);
+  tt = Date.now();
   // スマホ版は画面のどこでも（コメントの欄・拡大した写真・入力欄の上は除く）。パソコン版は図の上だけ
   const ok = PHONE ? !e.target.closest('.ph-sheet-back, .show-zoom, .ph-bar, .menu-layer, input, textarea') : e.target.closest('.show-fig');
   if (S.route.name !== 'show' || !ok || moveEditing()) { tx = null; return; }
@@ -269,7 +273,12 @@ document.addEventListener('touchend', (e) => {
   if (tx == null) return;
   const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
   tx = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)();
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { (dx < 0 ? next : prev)(); return; }
+  // タップ（短く、ほとんど動かさない）：画面の左側なら前、右側なら次（図の上と同じ）
+  if (tapOk && Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - tt < 350) {
+    const x = e.changedTouches[0].clientX;
+    (x < window.innerWidth * 0.35 ? prev : next)();
+  }
 });
 
 // 図を送ったとき：同じ人（同じメンバー・同じ番号）は、前の図の位置から新しい位置へすべるように動かす
