@@ -1938,9 +1938,20 @@ function SelPanel() {
     const asRole = !!pr || !!one.ring;
     const audRole = pr ? (pr.role.aud ? pr.role : null) : m && asRole ? rolesOf(m).map((r) => roleLink(r, ix.allRoles)).find((r) => r && r.aud) : null;
     const audActor = audRole ? (pr ? pr.c : m) : null;
+    // オーディション役の人の「役なし」＝この図ではその役名を出さない（キャラ名を隠すのと同じ）
+    const audI = audRole && !pr ? rolesOf(m).findIndex((r) => (roleLink(r, ix.allRoles) || {}).id === audRole.id) : -1;
+    const audOn = !!audRole && (!!pr || visOf(m.id, audI, one));
+    const audPick = (v) => {
+      if (v === audRole.id) { if (!pr && !audOn) setRoleVis(m.id, audI, true); return; }
+      if (v === '') {
+        if (!pr) { setRoleVis(m.id, audI, false); return; }
+        if (pr.c) { const a = ix.byRid[audRole.id]; setPersonNo(one, pr.c.no); setRoleVis(pr.c.id, a ? a.i : 0, false); return; }
+      }
+      choosePersonRole(one, v);
+    };
     // だれか：番号と名前・役を1行で
     parts.push(Sec('だれ'));
-    if (!pr && !audRole) parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
+    if (!pr && !audOn) parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
       h('input', {
         key: 'no-' + one.id + '-' + personNo(one, ix), value: personNo(one, ix), class: 'num-in', inputmode: 'numeric', 'aria-label': '番号',
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
@@ -1948,11 +1959,11 @@ function SelPanel() {
       }),
       m ? h('span', { class: 'who-name' }, m.name || '名前なし') : h('span', { class: 'muted small' }, '番号なし')));
     if (audRole) {
-      parts.push(h('div', { class: 'prop' }, PLabel('役', 'オーディションで決まった役です。ほかの役を選ぶと、その役の人に変わります。'),
-        Select({ redraw: draw, value: audRole.id, onchange: (e) => { if (e.target.value !== audRole.id) choosePersonRole(one, e.target.value); } },
-          h('option', { value: '' }, '（役で置かない）'),
+      parts.push(h('div', { class: 'prop' }, PLabel('役', 'オーディションで決まった役です。「役なし」にすると、この図ではその役名を出しません（背景・別の場面の人など）。ほかの役を選ぶと、その役の人に変わります。'),
+        Select({ redraw: draw, value: audOn ? audRole.id : '', onchange: (e) => audPick(e.target.value) },
+          h('option', { value: '' }, '役なし'),
           ix.allRoles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
-      parts.push(h('div', { class: 'prop' }, PLabel('役者', 'オーディションで決まった役者です。ここでは替えられません（替えるときはメンバー一覧で）。'),
+      if (audOn) parts.push(h('div', { class: 'prop' }, PLabel('役者', 'オーディションで決まった役者です。ここでは替えられません（替えるときはメンバー一覧で）。'),
         h('span', { class: 'who-name' }, audActor ? `${audActor.no} ${audActor.name || '名前なし'}` : '未定')));
     } else if (asRole && (ix.allRoles.length || one.rid)) {
       parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。オーディション役を選ぶと、その役者で置きます。'),
@@ -2001,7 +2012,18 @@ function SelPanel() {
     // 囲みの形は黒い円のある人だけ（役で置いた人はいつも黒い円）
     if (persons.some((s) => s.ring || personRole(s, ixp))) parts.push(h('div', { class: 'prop' }, PLabel('囲みの形'), Seg([['circle', '丸'], ['square', '四角'], ['tri', '三角']], ol, (v) => setProps(v === 'circle' ? { outline: 'circle' } : { outline: v, ring: true }, (s) => s.t === 'person'))));
     {
-      const ms = persons.filter((x) => !personRole(x, ixp) && x.ring).map((x) => personCast(x, ixp)).filter((m) => m && rolesOf(m).some((r) => r.label));
+      const ms0 = persons.filter((x) => !personRole(x, ixp) && x.ring).map((x) => personCast(x, ixp)).filter((m) => m && rolesOf(m).some((r) => r.label));
+      // オーディション役の人は「役」（役のまま／役なし）で切り替える。1人のときは上の「役」の欄で
+      const isAud = (m) => rolesOf(m).some((r) => (roleLink(r, ixp.allRoles) || {}).aud);
+      const msAud = ms0.filter(isAud);
+      const ms = ms0.filter((m) => !isAud(m));
+      if (msAud.length && !one) {
+        const shOfA = (m) => persons.find((x) => x.ring && (personCast(x, ixp) || {}).id === m.id);
+        const st = msAud.flatMap((m) => rolesOf(m).map((r, i) => (r.label ? visOf(m.id, i, shOfA(m)) : null)).filter((x) => x !== null));
+        const curA = st.every((x) => x) ? true : st.every((x) => !x) ? false : null;
+        parts.push(h('div', { class: 'prop' }, PLabel('役', `オーディション役の${msAud.length}人を、まとめて「役なし」（この図では役名を出さない）にできます。`),
+          Seg([[true, '役のまま'], [false, '役なし']], curA, (v) => setRolesMany(msAud, v))));
+      }
       if (ms.length) {
         const shOf = (m) => persons.find((x) => x.ring && (personCast(x, ixp) || {}).id === m.id);
         const states = ms.flatMap((m) => rolesOf(m).map((r, i) => (r.label ? visOf(m.id, i, shOf(m)) : null)).filter((x) => x !== null));
