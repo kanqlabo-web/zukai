@@ -141,7 +141,7 @@ async function afterLogin(user) {
 
 // LINE などのアプリの中のブラウザでは、Googleのログインができないことがある
 const UA = navigator.userAgent;
-const IOS = /iPhone|iPad|iPod/.test(UA);
+const IOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const LINE_APP = / Line\//i.test(UA);
 const IN_APP = /Line\/|FBAN|FBAV|Instagram|Twitter|MicroMessenger|KAKAOTALK|YJApp|; wv\)/i.test(UA) || (IOS && !/Safari\//.test(UA));
 // LINE では URL に openExternalBrowser=1 を付けると Safari / Chrome で開き直せる

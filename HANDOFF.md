@@ -123,6 +123,7 @@
 ## 7. 1.7.0 からの画面まわりのメモ
 
 - LINE のアプリの中のブラウザ（UA に ` Line/`）では Google のログインができない（ポップアップが同じ画面で firebaseapp.com に移り、sessionStorage が分かれて「missing initial state」になる）。2.24.1 から `index.html` の先頭のスクリプトで URL に `openExternalBrowser=1` を付けて開き直し、LINE に Safari / Chrome で開かせる。開いた先では印を URL から消す。`app.js` の `LINE_APP` のときはログインのボタンも同じ動き。ほかのアプリ（Instagram など）は `InAppNote` の案内だけ。
+- iPad の Safari でログインすると、ログインの画面に戻されて進めない（2026-12-14 報告）。サイト（github.io）とログインの窓（firebaseapp.com）が別の場所で、Safari が記録を分けるため、Firebase のログインの窓から結果が戻らないと考えられる。2.68.1 から、iPhone・iPad（`APPLE_TOUCH`）では `db-firebase.js` の `gisToken`（Google Identity Services のトークンクライアント）で鍵をもらい `signInWithCredential` でログインする（ドライブの許可の `driveToken` も同じ）。`firebase-config.js` の `GOOGLE_SIGNIN_ON` が true のときだけ。使うには OAuth クライアント `GOOGLE_CLIENT_ID`（Firebase が自動で作った Web client）の「承認済みの JavaScript 生成元」に `https://kanqlabo-web.github.io` が必要。登録済みかは `accounts.google.com/o/oauth2/v2/auth?client_id=…&redirect_uri=storagerelay://https/kanqlabo-web.github.io?id=auth1&response_type=token&scope=email` が redirect_uri_mismatch にならないかで分かる。
 
 - 稿の `figs: true`：テマ友なしでも図解がある稿の目印（`createBlock` が付ける）。`isEmptyDraft`（`views-draft.js`）で、空の稿のボタンを押せなくする。
 - 図解の段のボタンは `S.ui.activeBlock` の段だけ表示（CSS で隠す。作り直すと入力中の欄が外れるため）。

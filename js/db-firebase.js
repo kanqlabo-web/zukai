@@ -1,4 +1,5 @@
 // 共有モード：Firebase（Firestore + Googleログイン）に保存する。
+import { GOOGLE_CLIENT_ID, GOOGLE_SIGNIN_ON } from './firebase-config.js';
 const V = '12.19.0';
 const BASE = `https://www.gstatic.com/firebasejs/${V}/`;
 
@@ -25,6 +26,47 @@ export async function init(cfg, del) {
   }
   auth = A.getAuth(app);
   try { await A.setPersistence(auth, A.browserLocalPersistence); } catch (e) { /* 既定のまま */ }
+  if (USE_GIS) loadGis().catch(() => {});
+}
+
+// ---------- iPhone・iPad のログイン（Google Identity Services） ----------
+// iPad の Safari は「デスクトップ用のサイトを表示」で Mac と同じ名乗りをするので、指で触れるかどうかでも見分ける
+const APPLE_TOUCH = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const USE_GIS = GOOGLE_SIGNIN_ON && !!GOOGLE_CLIENT_ID && APPLE_TOUCH;
+let gisLoad = null;
+function loadGis() {
+  if (!gisLoad) gisLoad = new Promise((ok, ng) => {
+    if (window.google && google.accounts && google.accounts.oauth2) { ok(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = () => ok();
+    s.onerror = () => { gisLoad = null; ng(new Error('Googleのログインを読み込めませんでした')); };
+    document.head.appendChild(s);
+  });
+  return gisLoad;
+}
+// Google のログインの窓を開いて、鍵（アクセストークン）をもらう。
+// Safari は押した直後でないと窓を開かせないので、読み込みが済んでいれば待たずにすぐ開く。
+function gisToken(scope, hint) {
+  return new Promise((ok, ng) => {
+    const open = () => {
+      const err = (code, msg) => { const e = new Error(msg || code); e.code = 'auth/' + code; ng(e); };
+      const c = google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope,
+        ...(hint ? { login_hint: hint } : { prompt: 'select_account' }),
+        callback: (r) => {
+          if (r && r.access_token) ok(r);
+          else err(r && r.error === 'access_denied' ? 'cancelled-popup-request' : 'internal-error', r && (r.error_description || r.error));
+        },
+        error_callback: (e) => err(e && e.type === 'popup_failed_to_open' ? 'popup-blocked' : 'popup-closed-by-user', e && e.message),
+      });
+      c.requestAccessToken();
+    };
+    if (window.google && google.accounts && google.accounts.oauth2) open();
+    else loadGis().then(open, ng);
+  });
 }
 
 const ref = (p) => F.doc(fs, p);
@@ -112,6 +154,11 @@ export function onAuth(cb) {
 export async function signIn() {
   const p = new A.GoogleAuthProvider();
   p.setCustomParameters({ prompt: 'select_account' });
+  if (USE_GIS) {
+    const r = await gisToken('openid email profile');
+    await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(null, r.access_token));
+    return;
+  }
   await A.signInWithPopup(auth, p);
 }
 export async function signOut() { await A.signOut(auth); }
@@ -121,6 +168,11 @@ const driveTok = {};
 export async function driveToken(readAll = false) {
   const k = readAll ? 'all' : 'file';
   if (driveTok[k] && driveTok[k].until > Date.now()) return driveTok[k].token;
+  if (USE_GIS) {
+    const r = await gisToken(readAll ? 'https://www.googleapis.com/auth/drive.readonly' : 'https://www.googleapis.com/auth/drive.file', auth.currentUser && auth.currentUser.email);
+    driveTok[k] = { token: r.access_token, until: Date.now() + Math.min(50 * 60, (Number(r.expires_in) || 3600) - 60) * 1000 };
+    return driveTok[k].token;
+  }
   const p = new A.GoogleAuthProvider();
   p.addScope(readAll ? 'https://www.googleapis.com/auth/drive.readonly' : 'https://www.googleapis.com/auth/drive.file');
   if (auth.currentUser && auth.currentUser.email) p.setCustomParameters({ login_hint: auth.currentUser.email });
