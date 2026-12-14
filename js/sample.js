@@ -11,12 +11,13 @@ const z = (t) => (LAYER[t] || 0) * 1e13 + Date.now() + zc++;
 
 // sample/library.json（「サンプル用に書き出す」で作ったファイル）があれば、それをそのまま複製する
 const sampleTitle = (t) => { const s = String(t || '').trim(); return /（サンプル）$/.test(s) ? s : s + '（サンプル）'; };
-async function cloneLibrary(L, user) {
+// opts.title：新しい名前（なければ「（サンプル）」を付ける）。opts.extra：そのまま写す文書（音声など。id はそのまま）
+export async function cloneLibrary(L, user, opts = {}) {
   const w = newId();
   const now = Date.now();
   const ops = [];
   ops.push({ op: 'set', path: P.work(w), data: {
-    ...L.work, title: sampleTitle(L.work.title), participants: [user.email], owners: [user.email], viewers: [], linkRole: 'off', linkKey: newId(20),
+    ...L.work, title: opts.title || sampleTitle(L.work.title), participants: [user.email], owners: [user.email], viewers: [], linkRole: 'off', linkKey: newId(20),
     createdAt: now, updatedAt: now, createdBy: user.name,
   } });
   const map = {};
@@ -34,11 +35,32 @@ async function cloneLibrary(L, user) {
         for (const [k, it] of Object.entries(data.items)) items[k] = it && it.refId ? { ...it, refId: re(it.refId) } : it;
         data.items = items;
       }
+      // 下絵の写真（images の id）
+      if (data.trace) data.trace = { ...data.trace, img: re(data.trace.img), orig: re(data.trace.orig) };
       ops.push({ op: 'set', path: P.doc(w, c, map[id]), data });
     }
   }
-  await db.batchUntracked(ops);
+  const work = ops[0].data;
+  if (work.thumb && work.thumb.g) work.thumb = { ...work.thumb, g: re(work.thumb.g) };
+  for (const [c, list] of Object.entries(opts.extra || {})) for (const { id, ...data } of list) ops.push({ op: 'set', path: P.doc(w, c, id), data });
+  // ライブラリーの文書を先に書き、残りは 1 回の書き込みが大きくなりすぎないように（写真・音声は1件が大きい）分けて書く
+  await db.batchUntracked([ops[0]]);
+  let chunk = [], size = 0;
+  for (const o of ops.slice(1)) {
+    const n = JSON.stringify(o.data).length;
+    if (chunk.length && (size + n > 6e6 || chunk.length >= 400)) { await db.batchUntracked(chunk); chunk = []; size = 0; }
+    chunk.push(o); size += n;
+  }
+  if (chunk.length) await db.batchUntracked(chunk);
   return w;
+}
+
+// ライブラリーのコピーを作る（話・トラック・稿・図・写真・メンバー一覧・役の一覧・音声）。
+// コピーは自分だけのもの（共有・リンク共有はしない）。コメントと練習で送られた動きの変更は写さない
+export async function copyWork(w, user) {
+  const L = await exportWork(w, true);
+  const audio = await db.listQuiet(P.col(w, 'audio')).catch(() => []);
+  return cloneLibrary(L, user, { title: `${L.work.title || '無題のライブラリー'}のコピー`, extra: { audio } });
 }
 
 // 全員共通のサンプル（settings.js の SAMPLE_LINK のライブラリー）を、自分のライブラリーとして複製する。

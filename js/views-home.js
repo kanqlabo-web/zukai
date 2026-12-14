@@ -9,7 +9,7 @@ import { P, createWork, deleteWork, exportWork, thumbOf } from './model.js';
 import { StageSVG, stageCount } from './stage.js';
 import { workIndex } from './cast.js';
 import { myRole, ROLE_LABEL } from './access.js';
-import { buildSample, buildSampleFrom } from './sample.js';
+import { buildSample, buildSampleFrom, copyWork } from './sample.js';
 import { SAMPLE_LINK, ADMIN_EMAILS } from './settings.js';
 import { ask, confirmBox } from './dialog.js';
 
@@ -44,6 +44,18 @@ async function exportSample(w, work) {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     toast(`「${work.title || '無題'}」を library.json に書き出しました`);
   } catch (e) { toast('書き出せませんでした: ' + (e.message || e), 'error'); }
+}
+
+// ライブラリーのコピーを作る（Googleドライブの「コピーを作成」と同じく、名前に「のコピー」を付けて自分だけのものに）
+async function copyWorkFlow(w) {
+  if (S.ui.copyingWork) return;
+  S.ui.copyingWork = true; rerender();
+  toast(`「${w.title || '無題'}」のコピーを作っています…`);
+  try {
+    await copyWork(w.id, S.user);
+    toast('コピーを作りました');
+  } catch (e) { toast('コピーを作れませんでした: ' + (e.message || e), 'error', 8000); }
+  S.ui.copyingWork = false; rerender();
 }
 
 async function newWork() {
@@ -152,6 +164,7 @@ export function HomeView() {
               h('details', { class: 'kebab' },
                 h('summary', { title: 'その他の操作', 'aria-label': 'その他の操作' }, icon('more')),
                 h('div', { class: 'menu' },
+                  h('button', { class: 'linklike', disabled: !!S.ui.copyingWork, onclick: (e) => { e.target.closest('details').open = false; copyWorkFlow(w); } }, 'コピーを作成'),
                   myRole(w) === 'owner' && ADMIN_EMAILS.includes(String((S.user && S.user.email) || '').toLowerCase()) ? h('button', { class: 'linklike', onclick: (e) => { e.target.closest('details').open = false; exportSample(w.id, w); } }, 'サンプル用に書き出す') : null,
                   myRole(w) === 'owner'
                     ? h('button', { class: 'linklike danger', onclick: (e) => { e.target.closest('details').open = false; confirmDeleteWork(w.id, w); } }, 'ライブラリーを削除')
