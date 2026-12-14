@@ -578,6 +578,23 @@ function lineUpRest() {
 }
 
 // 番号を変える。ほかの人と番号がかぶったら、その人と入れ替える
+// 番号か名前（あだ名）からメンバーを探す。「8 ハル」のような候補の形も読む。名前は一致→前方一致→部分一致（1人に決まるとき）
+function whoOf(val, ix) {
+  const v = String(val || '').trim();
+  const lead = v.match(/^(\S+)\s/);
+  if (ix.byNo[v]) return ix.byNo[v];
+  if (lead && ix.byNo[lead[1]]) return ix.byNo[lead[1]];
+  const n = (x) => String(x || '').replace(/\s/g, '').toLowerCase();
+  const q = n(v);
+  if (!q) return null;
+  const list = onStage(ix);
+  for (const test of [(c) => n(c.name) === q, (c) => n(c.name).startsWith(q), (c) => n(c.name).includes(q)]) {
+    const hit = list.filter(test);
+    if (hit.length === 1) return hit[0];
+    if (hit.length > 1) return null;
+  }
+  return null;
+}
 function setPersonNo(one, raw) {
   const val = String(raw || '').trim();
   const ix = idx();
@@ -585,8 +602,8 @@ function setPersonNo(one, raw) {
   if (!base) return;
   const oldC = personCast(base, ix);
   if (val === '') { commit({ [one.id]: withCid(base, '') }); return; }
-  const c = ix.byNo[val];
-  if (!c || !c.id) { toast(`「${val}」はメンバー一覧にない番号です`, 'error'); draw(); return; }
+  const c = whoOf(val, ix);
+  if (!c || !c.id) { toast(`「${val}」に当たるメンバーがいません（番号か名前で入れてください）`, 'error'); draw(); return; }
   if (oldC && oldC.id === c.id) return;
   const ch = { [one.id]: withCid(base, c.id) };
   const other = E.swap ? findPersonOf(E.shapes, c.id, ix, one.id) : null;
@@ -1951,12 +1968,14 @@ function SelPanel() {
     };
     // だれか：番号と名前・役を1行で
     parts.push(Sec('だれ'));
-    if (!pr && !audOn) parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
+    if (!pr && !audOn) parts.push(h('div', { class: 'prop' }, PLabel('番号', '番号か名前（あだ名）で選べます。' + (E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。')),
       h('input', {
-        key: 'no-' + one.id + '-' + personNo(one, ix), value: personNo(one, ix), class: 'num-in', inputmode: 'numeric', 'aria-label': '番号',
+        key: 'no-' + one.id + '-' + personNo(one, ix), value: personNo(one, ix), class: 'num-in', 'aria-label': '番号か名前', list: 'who-list', placeholder: '番号・名前',
+        onfocus: (e) => e.target.select(),
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
         onchange: (e) => setPersonNo(one, e.target.value),
       }),
+      h('datalist', { id: 'who-list' }, onStage(ix).map((c) => h('option', { key: c.id, value: `${c.no} ${c.name || ''}`.trim() }))),
       m ? h('span', { class: 'who-name' }, m.name || '名前なし') : h('span', { class: 'muted small' }, '番号なし')));
     if (audRole) {
       parts.push(h('div', { class: 'prop' }, PLabel('役', 'オーディションで決まった役です。「役なし」にすると、この図ではその役名を出しません（背景・別の場面の人など）。ほかの役を選ぶと、その役の人に変わります。'),
