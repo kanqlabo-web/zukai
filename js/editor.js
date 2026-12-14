@@ -518,6 +518,14 @@ function setPersonRole(one, rid) {
   }
   commit(ch);
 }
+// 「役」の欄で役を選ぶ。オーディション役で役者が決まっていれば、その人（メンバー）で置く
+function choosePersonRole(one, rid) {
+  const ix = idx();
+  const r = rid && ix.roleById[rid];
+  const a = r && r.aud ? ix.byRid[rid] : null;
+  if (a) setPersonNo(one, a.c.no);
+  else setPersonRole(one, rid);
+}
 function findPersonOf(shapes, cid, ix, exceptId) {
   return Object.values(shapes).find((s) => s && s.t === 'person' && s.id !== exceptId && (personCast(s, ix) || {}).id === cid);
 }
@@ -1938,17 +1946,17 @@ function SelPanel() {
       }),
       m ? h('span', { class: 'who-name' }, m.name || '名前なし') : h('span', { class: 'muted small' }, '番号なし')));
     if (audRole) {
-      parts.push(h('div', { class: 'prop' }, PLabel('役', 'オーディションで決まった役です。ほかの役を選ぶと、その役で置いた人に変わります。'),
-        Select({ redraw: draw, value: audRole.id, onchange: (e) => { if (e.target.value !== audRole.id) setPersonRole(one, e.target.value); } },
-          h('option', { value: audRole.id }, audRole.name || audRole.label),
-          ix.roles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
+      parts.push(h('div', { class: 'prop' }, PLabel('役', 'オーディションで決まった役です。ほかの役を選ぶと、その役の人に変わります。'),
+        Select({ redraw: draw, value: audRole.id, onchange: (e) => { if (e.target.value !== audRole.id) choosePersonRole(one, e.target.value); } },
+          h('option', { value: '' }, '（役で置かない）'),
+          ix.allRoles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
       parts.push(h('div', { class: 'prop' }, PLabel('役者', 'オーディションで決まった役者です。ここでは替えられません（替えるときはメンバー一覧で）。'),
         h('span', { class: 'who-name' }, audActor ? `${audActor.no} ${audActor.name || '名前なし'}` : '未定')));
-    } else if (ix.roles.length || one.rid) {
-      parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。'),
-        Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => setPersonRole(one, e.target.value) },
+    } else if (ix.allRoles.length || one.rid) {
+      parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。オーディション役を選ぶと、その役者で置きます。'),
+        Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => choosePersonRole(one, e.target.value) },
           h('option', { value: '' }, m && !pr && roleText(m) ? `${roleText(m)}（メンバーの役）` : '（役で置かない）'),
-          (one.rid && ix.roleById[one.rid] && !ix.roles.includes(ix.roleById[one.rid]) ? [...ix.roles, ix.roleById[one.rid]] : ix.roles).map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
+          ix.allRoles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
       // 役者をここで替える（すべての図とメンバー一覧に反映）
       if (pr) {
         parts.push(h('div', { class: 'prop' }, PLabel('役者', '役者を替えると、この役で置いたすべての図の人とメンバー一覧が一緒に変わります（図の「元に戻す」では戻りません）。'),
