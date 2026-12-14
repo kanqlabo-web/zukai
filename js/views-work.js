@@ -619,13 +619,16 @@ function RoleListTable(roleList, ix, edit, cast) {
     return a ? h('span', null, h('b', { class: 'cno' }, a.c.no), ' ', a.c.name || '名前なし') : h('span', { class: 'muted' }, '未定');
   };
   return h('div', { class: 'cast-scroll' }, h('table', { class: 'cast-edit role-list' },
-    h('thead', null, h('tr', null, h('th', null, '役'), h('th', null, 'キャラクターの表記'), h('th', null, '役者'), edit ? h('th', null, '') : null)),
+    h('thead', null, h('tr', null, h('th', null, '役'), h('th', null, 'キャラクターの表記'), h('th', { title: 'オーディションで決まった役。図の編集では役で置かず、メンバー（番号）で置きます' }, 'オーディション'), h('th', null, '役者'), edit ? h('th', null, '') : null)),
     h('tbody', null, roleList.length ? roleList.map((r, i) => h('tr', { key: r.id },
       h('td', null, edit ? h('input', { value: r.name, placeholder: '役名 例：ルーシィ', 'aria-label': '役', oninput: (e) => edit.rename(i, e.target.value) }) : r.name),
       h('td', { class: 'lbl' }, edit ? h('input', { class: 'lbl-in', value: r.label || '', placeholder: '例：ルー', 'aria-label': 'キャラクターの表記', oninput: (e) => edit.set(i, { label: e.target.value }) }) : r.label || ''),
+      h('td', { class: 'aud' }, edit
+        ? h('input', { type: 'checkbox', checked: !!r.aud, 'aria-label': 'オーディションで決まった役', onchange: (e) => edit.set(i, { aud: e.target.checked }) })
+        : (r.aud ? '○' : '')),
       h('td', { class: 'who' }, who(r)),
       edit ? h('td', { class: 'row-btns' }, h('button', { class: 'icon-btn', title: 'この役を削除', 'aria-label': 'この役を削除', onclick: () => edit.remove(i) }, '×')) : null))
-      : h('tr', { key: 'empty' }, h('td', { colspan: 4, class: 'muted small' }, 'まだ役がありません。')))));
+      : h('tr', { key: 'empty' }, h('td', { colspan: 5, class: 'muted small' }, 'まだ役がありません。')))));
 }
 
 function RoleListSection(w, cast, roleList) {
@@ -670,7 +673,7 @@ function RoleListSection(w, cast, roleList) {
   }
   return h('section', { class: 'panel' },
     h('h2', null, '役の一覧'),
-    h('p', { class: 'muted small' }, '役者がまだ決まっていなくても、ここに役を入れておくと、図の編集画面の「人」から役で置けます（役名が人の横に出ます）。役者が決まったら、ここの「役者」で選ぶか、上のメンバー一覧の「役」にその役名を入れると、役で置いた人が自動でその人の番号になります。役名・表記・役者は、どちらの一覧で直してももう一方に反映されます。'),
+    h('p', { class: 'muted small' }, '役者がまだ決まっていなくても、ここに役を入れておくと、図の編集画面の「人」から役で置けます（役名が人の横に出ます）。役者が決まったら、ここの「役者」で選ぶか、上のメンバー一覧の「役」にその役名を入れると、役で置いた人が自動でその人の番号になります。役名・表記・役者は、どちらの一覧で直してももう一方に反映されます。「オーディション」に印を付けた役（ほぼ確定の役）は、図の編集の「役で置く」には出ず、ふつうにメンバー（番号）で置きます。'),
     RoleListTable(roleList, ix, edit),
     h('div', { class: 'actions' },
       h('button', { class: 'btn', onclick: () => editRoleList(w, [...curRoles(), { id: newId(8), name: '', label: '' }]) }, '＋ 役を追加'),

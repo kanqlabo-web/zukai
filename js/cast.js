@@ -64,7 +64,9 @@ export function castIndex(cast, roleList = []) {
       return !r.label && hit.label ? { ...r, label: hit.label } : r;
     });
   }
-  return { list, byId, byNo, byRid, roleById, roles: Object.values(roleById) };
+  // roles：図に役で置ける役（オーディションで決まった役は、メンバーで置くので除く）。allRoles：すべて
+  const allRoles = Object.values(roleById);
+  return { list, byId, byNo, byRid, roleById, allRoles, roles: allRoles.filter((r) => !r.aud) };
 }
 export const workIndex = (work) => castIndex((work && work.cast) || [], roleListOf(work));
 

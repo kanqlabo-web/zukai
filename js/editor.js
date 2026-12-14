@@ -1935,7 +1935,7 @@ function SelPanel() {
       parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。'),
         Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => setPersonRole(one, e.target.value) },
           h('option', { value: '' }, m && !pr && roleText(m) ? `${roleText(m)}（メンバーの役）` : '（役で置かない）'),
-          ix.roles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
+          (one.rid && ix.roleById[one.rid] && !ix.roles.includes(ix.roleById[one.rid]) ? [...ix.roles, ix.roleById[one.rid]] : ix.roles).map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
       // 役者をここで替える（すべての図とメンバー一覧に反映）
       if (pr) {
         parts.push(h('div', { class: 'prop' }, PLabel('役者', '役者を替えると、この役で置いたすべての図の人とメンバー一覧が一緒に変わります（図の「元に戻す」では戻りません）。'),
