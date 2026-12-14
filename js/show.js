@@ -56,6 +56,16 @@ function stepsOf(data) {
       }
     }
   });
+  // スマホ版：図がまだ1枚もないタイミング（トラックの始めなど）は、空けずに同じトラックのこのあと最初の図を出す（「次の図」の札）
+  if (PHONE) {
+    let ahead = null, ati = -1;
+    for (let i = out.length - 1; i >= 0; i--) {
+      const x = out[i];
+      if (x.ti !== ati) { ahead = null; ati = x.ti; } // 図は同じトラックの中から
+      if (x.fig && !x.carried && !x.ahead) ahead = x.fig;
+      else if (!x.fig && x.b && ahead) { x.fig = ahead; x.ahead = true; }
+    }
+  }
   return out;
 }
 
@@ -194,6 +204,7 @@ export function ShowView() {
       h('div', { class: 'show-fig' + (moveEditing() ? ' is-moving' : ''), onclick: (e) => { if (moveEditing()) return; const r = e.currentTarget.getBoundingClientRect(); if (e.clientX - r.left < r.width * 0.35) prev(); else next(); } },
         Figure(data, t, s, idx, prevShapes),
         s.carried ? h('div', { class: 'show-carried' }, '前の図のまま') : null,
+        s.ahead ? h('div', { class: 'show-carried' }, '次の図') : null,
         s.part ? h('div', { class: 'show-carried' }, `このタイミングの図 ${s.part[0]} / ${s.part[1]}`) : null,
         V.i > 0 && !moveEditing() ? h('div', { class: 'show-arrow left' }, '‹') : null,
         V.i < list.length - 1 && !moveEditing() ? h('div', { class: 'show-arrow right' }, '›') : null),
