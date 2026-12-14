@@ -1996,7 +1996,8 @@ function SelPanel() {
       parts.push(h('div', { class: 'prop' }, PLabel('黒い円', '黒い円で囲むのは、役や人として扱うとき・一人ひとりとして見るときです。ふだんの立ち位置は赤の丸付き数字だけにします。「あり」にすると、キャラ名・この図の役・書き添えを付けられます。役で置いた人は、いつも黒い円です。'), Seg([[false, 'なし'], [true, 'あり']], ring, (v) => setProps({ ring: v }, (s) => s.t === 'person'))));
     }
     const ol = persons.every((s) => (s.outline || 'circle') === (persons[0].outline || 'circle')) ? persons[0].outline || 'circle' : null;
-    parts.push(h('div', { class: 'prop' }, PLabel('囲みの形'), Seg([['circle', '丸'], ['square', '四角'], ['tri', '三角']], ol, (v) => setProps(v === 'circle' ? { outline: 'circle' } : { outline: v, ring: true }, (s) => s.t === 'person'))));
+    // 囲みの形は黒い円のある人だけ（役で置いた人はいつも黒い円）
+    if (persons.some((s) => s.ring || personRole(s, ixp))) parts.push(h('div', { class: 'prop' }, PLabel('囲みの形'), Seg([['circle', '丸'], ['square', '四角'], ['tri', '三角']], ol, (v) => setProps(v === 'circle' ? { outline: 'circle' } : { outline: v, ring: true }, (s) => s.t === 'person'))));
     {
       const ms = persons.filter((x) => !personRole(x, ixp) && x.ring).map((x) => personCast(x, ixp)).filter((m) => m && rolesOf(m).some((r) => r.label));
       if (ms.length) {
