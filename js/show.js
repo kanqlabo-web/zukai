@@ -217,7 +217,9 @@ export function afterShow() {
   const cur = pane && pane.querySelector('.show-row.cur');
   if (!pane) return;
   V.scrolled = V.i;
-  if (cur) pane.scrollTo({ top: Math.max(0, cur.offsetTop - pane.offsetTop - 12), behavior: 'smooth' });
+  // スマホ版：いまのタイミングの行を、テマ友の欄のいちばん上にぴったり合わせる
+  if (cur && PHONE) pane.scrollTo({ top: Math.max(0, pane.scrollTop + cur.getBoundingClientRect().top - pane.getBoundingClientRect().top - 2), behavior: 'smooth' });
+  else if (cur) pane.scrollTo({ top: Math.max(0, cur.offsetTop - pane.offsetTop - 12), behavior: 'smooth' });
   const notes = document.querySelector('.show-notes');
   if (notes) notes.scrollTop = 0;
 }
@@ -237,7 +239,9 @@ document.addEventListener('keydown', (e) => {
 // スマホ：図を左右にスワイプ
 let tx = null, ty = null;
 document.addEventListener('touchstart', (e) => {
-  if (S.route.name !== 'show' || !e.target.closest('.show-fig') || moveEditing()) { tx = null; return; }
+  // スマホ版は画面のどこでも（コメントの欄・拡大した写真・入力欄の上は除く）。パソコン版は図の上だけ
+  const ok = PHONE ? !e.target.closest('.ph-sheet-back, .show-zoom, .ph-bar, input, textarea') : e.target.closest('.show-fig');
+  if (S.route.name !== 'show' || !ok || moveEditing()) { tx = null; return; }
   tx = e.touches[0].clientX; ty = e.touches[0].clientY;
 }, { passive: true });
 document.addEventListener('touchend', (e) => {

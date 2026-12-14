@@ -56,7 +56,9 @@
   .show.is-phone .show-fig { padding: 4px 0; }
   .show.is-phone .show-fig .show-stage { border-radius: 0; box-shadow: none; }
   .show.is-phone .show-arrow { display: none; } /* 左右の印は図にかぶるので出さない（左右を押す・スワイプ・上の ◀ ▶ で送れる） */
-  .show.is-phone .show-notes { flex: 1 1 auto; max-height: 64%; padding: 10px 14px; font-size: 17px; }
-  .show.is-phone .show-notes .cue { font-size: 18px; }
-  .show.is-phone .show-script { flex: 1 1 0; min-height: 36%; font-size: 13px; padding-bottom: 20vh; }
+  .show.is-phone .show-notes { flex: 0 0 auto; max-height: 64%; padding: 10px 14px; font-size: 14px; }
+  .show.is-phone .show-notes .cue { font-size: 15px; }
+  .show.is-phone .show-script { flex: 1 1 0; min-height: 36%; font-size: 13px; padding-top: 0; padding-bottom: 0; }
+  /* 下を空けて、最後の方のタイミングでも行を欄のいちばん上まで送れるように（padding だと欄が縮まず解説の欄を押しつぶすので、中に空きを置く） */
+  .show.is-phone .show-script::after { content: ''; display: block; height: 70vh; }
 }
