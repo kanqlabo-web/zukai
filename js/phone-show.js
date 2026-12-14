@@ -67,26 +67,25 @@ function openComments() {
   if (U.at) requestAnimationFrame(() => { const ta = document.querySelector('.ph-compose textarea'); if (ta) ta.focus(); });
 }
 
-// ---------- はじめての案内 ----------
-let hintSeen = false;
-try { hintSeen = localStorage.getItem('zukai.phoneHint') === '1'; } catch (e) { /* noop */ }
-function closeHint() { hintSeen = true; try { localStorage.setItem('zukai.phoneHint', '1'); } catch (e) { /* noop */ } rerender(); }
-function Hint() {
-  if (hintSeen) return null;
-  return h('div', { class: 'ph-sheet-back', onclick: (e) => { if (e.target === e.currentTarget) closeHint(); } },
-    h('div', { class: 'ph-sheet ph-hint', role: 'dialog', 'aria-label': '閲覧モードの使い方' },
-      h('div', { class: 'ph-sheet-head' }, h('div', { class: 'ph-sheet-title' }, '閲覧モードの使い方')),
-      h('div', { class: 'ph-sheet-body' },
-        h('ul', { class: 'ph-hint-list' },
-          h('li', null, h('b', null, '左右にスワイプ'), 'すると、前後のページに送れます（画面のどこでも）。'),
-          h('li', null, '図や解説の', h('b', null, '右側をタップで次'), '、', h('b', null, '左側をタップで前'), 'に送れます。'),
-          h('li', null, '文字を', h('b', null, '長押しで選んで'), 'から下の「コメント」を押すと、その語句にコメントを付けられます。'),
-          h('li', null, '下の左のボタンで', h('b', null, '自分'), 'を選ぶと、自分の位置を目立たせます。'))),
-      h('div', { class: 'ph-hint-foot' }, h('button', { class: 'btn primary', type: 'button', onclick: closeHint }, 'わかった'))));
+// ---------- 開いたときの一瞬の案内 ----------
+// 閲覧モードを開くたびに、画面のまん中に「左右にスワイプ・タップで送れます」を少しのあいだ出して消す（押しても消える）
+const FLASH = { data: null, until: 0, timer: 0 };
+function Flash(data) {
+  if (FLASH.data !== data) {
+    FLASH.data = data;
+    FLASH.until = Date.now() + 2200;
+    clearTimeout(FLASH.timer);
+    FLASH.timer = setTimeout(rerender, 2300);
+  }
+  if (Date.now() >= FLASH.until) return null;
+  const arrow = (d) => h('svg', { viewBox: '0 0 48 24', width: 44, height: 22, 'aria-hidden': 'true' },
+    h('path', { d, fill: 'none', stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  return h('div', { class: 'ph-flash', role: 'status', onclick: () => { FLASH.until = 0; rerender(); } },
+    h('div', { class: 'ph-flash-keys' },
+      h('span', { class: 'ph-flash-key' }, arrow('M42 12H6M14 4l-8 8 8 8')),
+      h('span', { class: 'ph-flash-key' }, arrow('M6 12h36M34 4l8 8-8 8'))),
+    h('div', { class: 'ph-flash-text' }, '左右にスワイプ、またはタップで送れます'));
 }
-const me = () => ({ name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' });
-const fail = () => toast('保存できませんでした。通信を確かめてください', 'error', 6000);
-const preview = (t, n = 40) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
 
 // このタイミング（図解 b と、テマ友の off〜nextOff）に付いている、未解決のコメント
 function commentsAt(t, s, nextOff) {
@@ -120,7 +119,8 @@ export function PhoneShowBar(data, t, s, nextOff) {
 // コメントの欄（下から出る）
 export function PhoneSheets(data, t, s, nextOff) {
   if (!PHONE) return null;
-  if (!hintSeen) return Hint();
+  const flash = Flash(data);
+  if (flash) return flash;
   if (!U.open || !s.b) return null;
   const list = commentsAt(t, s, nextOff);
   const edit = canEdit(data.work);
