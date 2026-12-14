@@ -1409,7 +1409,7 @@ export function DraftView() {
         DraftPicker({ drafts: siblings, cur: d, edit: true, canNew: !empty, onPick: (id) => go(`#/w/${w}/d/${id}`), onNew: () => newDraftFlow(w, draft, siblings) }),
         h('button', { class: 'btn', onclick: () => { S.ui.scriptEdit = { value: text, base: text }; rerender(); } }, text ? 'テマ友を編集' : 'テマ友を貼り付け'),
         (() => { const o = off(empty, '図を大きく、1枚ずつ見ます（プレゼンテーションのように）'); return h('a', { class: 'btn' + o.class, href: empty ? null : `#/w/${w}/show/d/${d}`, title: o.title, 'aria-disabled': o['aria-disabled'] }, '閲覧モード'); })(),
-        (() => { const o = off(empty, 'PDF・Googleドキュメント・Wordで書き出します'); return h('a', { class: 'btn primary' + o.class, href: empty ? null : `#/w/${w}/print/d/${d}?export`, title: o.title, 'aria-disabled': o['aria-disabled'] }, '書き出す'); })(),
+        (() => { const o = off(empty, 'PDFの形で見ます。そこから PDF・Googleドキュメント・Word を選んで書き出せます'); return h('a', { class: 'btn primary' + o.class, href: empty ? null : `#/w/${w}/print/d/${d}`, title: o.title, 'aria-disabled': o['aria-disabled'] }, 'PDF'); })(),
         h('details', { class: 'kebab' },
           h('summary', { title: 'その他の操作', 'aria-label': 'その他の操作' }, icon('more')),
           h('div', { class: 'menu' },

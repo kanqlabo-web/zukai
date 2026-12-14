@@ -261,7 +261,7 @@ function pdfMsg() {
   if (pdf.state === 'making') return `PDFを作っています…（${pdf.done}／${pdf.total}ページ）`;
   if (pdf.state === 'ready') return 'PDFができました。「保存する」を押して、「ファイルに保存」などを選んでください。';
   if (pdf.state === 'busy') return pdf.msg || '書き出しています…';
-  return '書き出す前の確認です。「書き出す」を押すと、PDF・Googleドキュメント・Wordから選んで書き出せます。';
+  return 'PDFの形で見ています。「書き出す」を押すと、PDF・Googleドキュメント・Wordから選んで書き出せます。';
 }
 function PdfButton() {
   if (pdf.state === 'making' || pdf.state === 'busy') return h('button', { class: 'btn primary', disabled: true }, '作成中…');
