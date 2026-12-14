@@ -5,6 +5,7 @@ import { h } from './vdom.js';
 import { Select } from './select.js';
 import { S, rerender, go } from './state.js';
 import { draftTitle } from './model.js';
+import { needImage } from './showdata.js';
 import { workIndex } from './cast.js';
 import { buildRows, highlightRanges, sortBlocks } from './script.js';
 import { DotText, CueTitle, ScriptLines } from './sheet.js';
@@ -40,7 +41,7 @@ function stepsOf(data) {
     const text = t.draft.script || '';
     const sorted = sortBlocks(text, t.blocks || []);
     let last = null;
-    if (!sorted.length) out.push({ ti, b: null, off: 0, fig: null });
+    if (!sorted.length) out.push({ ti, did: t.draft.id, b: null, off: 0, fig: null });
     for (const { b, r } of sorted) {
       const items = Object.entries(b.items || {}).map(([id, it]) => ({ id, ...it })).sort(byOrder);
       // 図だけを1枚ずつ。写真は説明の欄に出す
@@ -48,10 +49,10 @@ function stepsOf(data) {
       const texts = items.filter((it) => it.kind === 'text');
       const imgs = items.filter((it) => it.kind === 'image');
       if (figs.length) {
-        figs.forEach((f, k) => out.push({ ti, b, off: r.offset, fig: f, texts, imgs, part: figs.length > 1 ? [k + 1, figs.length] : null }));
+        figs.forEach((f, k) => out.push({ ti, did: t.draft.id, b, off: r.offset, fig: f, texts, imgs, part: figs.length > 1 ? [k + 1, figs.length] : null }));
         last = figs[figs.length - 1];
       } else {
-        out.push({ ti, b, off: r.offset, fig: last, carried: !!last, texts, imgs });
+        out.push({ ti, did: t.draft.id, b, off: r.offset, fig: last, carried: !!last, texts, imgs });
       }
     }
   });
@@ -62,7 +63,22 @@ function stepsOf(data) {
 let cache = { data: null, rev: 0, steps: [] };
 function steps() {
   const data = S.d.print;
-  if (cache.data !== data || cache.rev !== (data && data.rev)) cache = { data, rev: data && data.rev, steps: data ? stepsOf(data) : [] };
+  if (cache.data !== data || cache.rev !== (data && data.rev)) {
+    const fresh = data ? stepsOf(data) : [];
+    // 同じ閲覧モードで中身が増えたとき（あとから前後のトラックが届いた）は、いま見ている図のまま
+    if (data && cache.data === data) {
+      const old = cache.steps[V.i];
+      let j = -1;
+      if (V.wantN != null) j = Math.min(fresh.length - 1, V.wantN - 1);
+      else if (old) j = fresh.findIndex((x) => x.did === old.did && (x.b && x.b.id) === (old.b && old.b.id) && (x.fig && x.fig.id) === (old.fig && old.fig.id));
+      if (!data.partial) V.wantN = null;
+      if (j >= 0 && j !== V.i) {
+        V.i = j; V.scrolled = -1;
+        try { history.replaceState(null, '', location.hash.replace(/\?.*$/, '') + '?' + (j + 1)); } catch (e) { /* noop */ }
+      }
+    }
+    cache = { data, rev: data && data.rev, steps: fresh };
+  }
   return cache.steps;
 }
 
@@ -72,6 +88,7 @@ function goTo(i, auto = false) {
   const j = Math.max(0, Math.min(n - 1, i));
   if (j === V.i) return;
   V.i = j;
+  V.wantN = null; // 自分で送ったら、あとから届いた分でも今の図のまま
   if (!auto) audioOnNav(steps()[j]);
   V.zoom = null;
   try { history.replaceState(null, '', location.hash.replace(/\?.*$/, '') + '?' + (j + 1)); } catch (e) { /* noop */ }
@@ -115,8 +132,11 @@ export function ShowView() {
     V.key = data;
     const m = /\?(\d+)$/.exec(location.hash);
     V.i = m ? Math.max(0, +m[1] - 1) : 0;
+    V.wantN = null;
+    // まだ開いた稿だけのとき（前後のトラックはあとから届く）、?番号 は全部そろってから合わせる
+    if (m && data.partial) { V.wantN = +m[1]; V.i = 0; }
     // トラックから来たときは、そのトラックの最初の図から（前後のトラックへもそのまま進める）
-    if (!m && data.focus) V.i = Math.max(0, steps().findIndex((s) => data.targets[s.ti].draft.id === data.focus));
+    if ((!m || data.partial) && data.focus) V.i = Math.max(0, steps().findIndex((s) => data.targets[s.ti].draft.id === data.focus));
     // 図の編集から来たとき（?g=図の id）は、その図から
     const g = /\?g=([^&]+)$/.exec(location.hash);
     if (g) {
@@ -186,6 +206,7 @@ export function ShowView() {
           (s.texts || []).map((it) => h('div', { key: it.id, class: 'p-text' }, DotText(it.text, null, it.marks))),
           (s.imgs || []).length ? h('div', { class: 'show-photos' }, s.imgs.map((it) => {
             const im = t.images[it.refId];
+            if (!im) needImage(data, t, it.refId);
             return im ? h('figure', { key: it.id },
               h('img', { src: im.data, alt: it.caption || '参考写真', title: 'クリックで大きく表示', onclick: () => { V.zoom = { src: im.data, cap: it.caption || '' }; rerender(); } }),
               it.caption ? h('figcaption', null, it.caption) : null) : null;
