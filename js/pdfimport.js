@@ -372,7 +372,7 @@ function applyCarry(old, d, kept) {
 
 
 // newDraftId があれば、前の稿のコメントを新しい稿へ写す（なければ同じコメントの場所を付け直す）
-function relinkComments(w, oldBlocks, newBlocks, comments, newDraftId = null) {
+export function relinkComments(w, oldBlocks, newBlocks, comments, newDraftId = null) {
   const map = blockMap(oldBlocks, newBlocks);
   const ops = [];
   for (const cm of comments) {

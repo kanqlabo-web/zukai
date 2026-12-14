@@ -4,7 +4,7 @@ import { Select } from './select.js';
 import { icon } from './icons.js';
 import { db, DEL, newId } from './db.js';
 import { S, rerender, toast, fmtTime, saveLater, takePending, flushAll, compressImage, pickFile, go } from './state.js';
-import { P, draftTitle, draftName, normalizeDraftName, saveScript, createBlock, createDiagram, createImage, photoWidth, copyDraft, deleteDraft, deleteTrack } from './model.js';
+import { P, draftTitle, draftName, normalizeDraftName, saveScript, createBlock, createDiagram, createImage, photoWidth, copyDraft, deleteDraft, deleteTrack, carryComments } from './model.js';
 import { buildRows, highlightRanges, parseLines } from './script.js';
 import { StageSVG, W, H } from './stage.js';
 import { CastTable, Legend, ScriptLines, DotText } from './sheet.js';
@@ -1289,6 +1289,30 @@ async function importCommentsFlow(w, draft) {
     toast('コメントを写せませんでした：' + (e.message || e), 'error', 12000);
   }
 }
+// 前の稿の未解決のコメントを、この稿に写す（2.69.0 より前に作った稿のため。写し済みのものは2回は写さない）
+const prevDraftOf = (draft, siblings) => (siblings || []).filter((x) => x.id !== draft.id && (x.no || 0) < (draft.no || 0)).sort((a, b) => (b.no || 0) - (a.no || 0))[0] || null;
+async function carryCommentsFlow(w, draft, siblings) {
+  const prev = prevDraftOf(draft, siblings);
+  if (!prev) return;
+  const [pb, pc, mine] = await Promise.all([
+    db.list(P.col(w, 'blocks'), ['draftId', prev.id]).catch(() => []),
+    db.list(P.col(w, 'comments'), ['draftId', prev.id]).catch(() => []),
+    db.list(P.col(w, 'comments'), ['draftId', draft.id]).catch(() => []),
+  ]);
+  const have = new Set(mine.map((c) => c.carriedFrom).filter(Boolean));
+  const list = carryComments(pc).filter((c) => !have.has(c.id));
+  if (!list.length) { toast(`${draftName(prev)}に、写していない未解決のコメントはありません`, 'info', 6000); return; }
+  const ok = await confirmBox(`${draftName(prev)}の未解決のコメント ${list.length}件を、返信ごとこの稿に写します。`, {
+    title: '前の稿のコメントを写す', ok: '写す',
+    detail: '同じタイミングの図解・同じ文字の所に付けます。見つからないものは図解全体に付けます。解決済みのコメントと、写し済みのコメントは写しません。',
+  });
+  if (!ok) return;
+  const { relinkComments } = await import('./pdfimport.js');
+  const nb = await db.list(P.col(w, 'blocks'), ['draftId', draft.id]).catch(() => []);
+  const ops = relinkComments(w, pb, nb, list, draft.id);
+  await db.batch(ops);
+  toast(`コメントを${ops.length}件写しました`);
+}
 const NOEV = { preventDefault() {} };
 function docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }) {
   const act = docActions(w, d, rows);
@@ -1301,6 +1325,7 @@ function docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }
       '-',
       { label: '閲覧モード', disabled: empty, onclick: () => go(`#/w/${w}/show/d/${d}`) },
       { label: 'PDFで見る・書き出す（PDF・Googleドキュメント・Word）', disabled: empty, onclick: () => go(`#/w/${w}/print/d/${d}`) },
+      { label: '前の稿のコメントを写す', disabled: !prevDraftOf(draft, siblings), onclick: () => carryCommentsFlow(w, draft, siblings) },
       { label: 'Googleドキュメントのコメントを取り込む', disabled: empty || mode === 'local', onclick: () => importCommentsFlow(w, draft) },
       '-',
       ...(() => { const nb = neighborDrafts(d); return [
