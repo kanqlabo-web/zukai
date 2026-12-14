@@ -15,6 +15,7 @@ import { newDraftFlow, DraftPicker, isEmptyDraft } from './views-draft.js';
 import { P, draftName, createEpisode, createTrack, copyDraft, deleteDraft, deleteTrack, deleteEpisode, parseCast } from './model.js';
 import { confirmDeleteWork, confirmLeaveWork } from './views-home.js';
 import { ask, confirmBox } from './dialog.js';
+import { carryComments } from './model.js';
 import { castWithActor, ensureCastIds, numberCast, rolesOf, roleListOf, castIndex, workIndex } from './cast.js';
 import { StageSVG } from './stage.js';
 import { myRole, canEdit, isOwner, ROLE_LABEL, rolesOfWork, saveRoles, joinUrl, profileName, openGroupWindow, waitGroups, cancelGroupWait } from './access.js';
@@ -136,6 +137,7 @@ export function WorkView() {
         WorkCommentsButton(),
         edit ? Menu([
           { label: 'タイトルの頭につける文字を変える', fn: () => changePrefix(workPath, work) },
+          { label: '前の稿のコメントを、全トラックの最新の稿にまとめて写す', fn: () => carryAllComments(w) },
           owner ? { label: 'このライブラリーを削除', danger: true, fn: () => confirmDeleteWork(w, work) } : null,
         ]) : null)),
     !edit ? h('div', { class: 'note' }, 'このライブラリーは閲覧のみで共有されています。見ることとPDFの書き出しができます。') : null,
@@ -967,4 +969,37 @@ export function ShareView() {
         ? 'リンクをコピーして送っても、上の一覧にいない人は開けません。'
         : 'リンクから参加した人は、上の「アクセスできるユーザー」に追加されます。')),
   );
+}
+
+
+// すべてのトラックで、最新の稿に1つ前の稿の未解決のコメントを写す（2.69.0 より前に作った稿のため。写し済みは2回は写さない）
+async function carryAllComments(w) {
+  const drafts = S.d.drafts || [];
+  const byTrack = {};
+  for (const d of drafts) (byTrack[d.trackId] = byTrack[d.trackId] || []).push(d);
+  const jobs = [];
+  const all = await db.list(P.col(w, 'comments')).catch(() => []);
+  for (const ds of Object.values(byTrack)) {
+    if (ds.length < 2) continue;
+    ds.sort((a, b) => (b.no || 0) - (a.no || 0));
+    const [cur, prev] = ds;
+    const have = new Set(all.filter((c) => c.draftId === cur.id).map((c) => c.carriedFrom).filter(Boolean));
+    const list = carryComments(all.filter((c) => c.draftId === prev.id)).filter((c) => !have.has(c.id));
+    if (list.length) jobs.push({ cur, prev, list });
+  }
+  if (!jobs.length) { toast('写していない未解決のコメントはありません', 'info', 6000); return; }
+  const n = jobs.reduce((k, j) => k + j.list.length, 0);
+  const ok = await confirmBox(`${jobs.length}トラックの未解決のコメント ${n}件を、それぞれ最新の稿に返信ごと写します。`, {
+    title: '前の稿のコメントをまとめて写す', ok: '写す',
+    detail: '各トラックの1つ前の稿から、同じタイミングの図解・同じ文字の所に写します。見つからないものは図解全体に付けます。解決済みのコメントと、写し済みのコメントは写しません。',
+  });
+  if (!ok) return;
+  const { relinkComments } = await import('./pdfimport.js');
+  let done = 0;
+  for (const j of jobs) {
+    const [pb, nb] = await Promise.all([j.prev.id, j.cur.id].map((id) => db.list(P.col(w, 'blocks'), ['draftId', id]).catch(() => [])));
+    const ops = relinkComments(w, pb, nb, j.list, j.cur.id);
+    if (ops.length) { await db.batch(ops); done += ops.length; }
+  }
+  toast(`${jobs.length}トラックに、コメントを${done}件写しました`);
 }
