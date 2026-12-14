@@ -854,3 +854,17 @@ a.tlink { color: #1155cc; text-decoration: underline; word-break: break-all; }
 /* 同じ人が2人以上いるときの警告（赤字） */
 .count-chip.dup-chip { color: #c5221f; background: #fce8e6; border-color: #f4b4ae; font-weight: 600; }
 .over-note.dup-note { color: #c5221f; font-weight: 600; }
+
+/* 図の編集の右の欄：まとまりの見出し・項目名・説明の「？」（2.62.0） */
+.ed-panel .prop:not(.col) > .plabel, .ed-panel .prop:not(.col) > span:first-child { width: 6.4em; flex: 0 0 6.4em; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--ink-2); }
+.psec-title { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 4px; }
+.panel-title + .psec-title, .filter-bar + .panel-title + .psec-title { border-top: 0; padding-top: 0; margin-top: 6px; }
+.ptip { position: relative; display: inline-block; }
+.ptip > summary { list-style: none; cursor: pointer; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-2, #c9c6d8); color: var(--muted); font-size: 10.5px; line-height: 13px; text-align: center; font-weight: 700; user-select: none; }
+.ptip > summary::-webkit-details-marker { display: none; }
+.ptip[open] > summary { background: var(--ink-2); color: #fff; border-color: var(--ink-2); }
+.ptip-body { position: absolute; z-index: 30; left: 0; top: 20px; width: 230px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(30, 25, 60, .16); padding: 8px 10px; font-size: 12.5px; font-weight: 400; line-height: 1.6; color: var(--ink); white-space: normal; letter-spacing: 0; }
+.ed-panel .prop .who-name { font-size: 13.5px; font-weight: 600; }
+.ed-panel .prop .who-name small { font-weight: 400; color: var(--muted); margin-left: 2px; }
+.ed-panel .prop .num-in { width: 64px; }
+.ed-panel .prop.filter-bar:not(.col) > .plabel { width: auto; flex: 0 0 auto; }

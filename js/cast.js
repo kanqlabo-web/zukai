@@ -31,6 +31,7 @@ export const roleKey = (cid, i) => `${cid}_${i}`;
 // 役名を出すか。図で決めていなければ、黒い円で囲んだ人（役・人として扱う人）だけ出す。
 // explicit：図の人に役を選んで置いたとき（その役の名前は、決めていなければいつも出す）
 export function roleVisible(roleVis, cid, i, ring, explicit = false) {
+  if (!ring && !explicit) return false; // 黒い円のない人には役名を出さない
   const v = roleVis && roleVis[roleKey(cid, i)];
   return v === undefined || v === null ? explicit || (i === 0 && !!ring) : !!v;
 }

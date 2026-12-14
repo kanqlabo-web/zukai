@@ -1495,7 +1495,7 @@ function setLineMode(s, mode) {
 
 // 太矢印の太さ（つまみで自由に＋よく使う太さのボタン）
 function WidthControl(value, onLive, onSet) {
-  return h('div', { class: 'prop width-ctl' }, h('span', null, '太さ'),
+  return h('div', { class: 'prop width-ctl' }, PLabel('太さ'),
     h('input', {
       type: 'range', min: 12, max: 120, step: 2, value, class: 'grow',
       oninput: (e) => onLive(+e.target.value), onchange: (e) => onSet(+e.target.value),
@@ -1514,7 +1514,7 @@ function PresetToolPanel() {
   return h('div', null,
     h('div', { class: 'panel-title' }, 'カーブ矢印を置く'),
     h('p', { class: 'small' }, 'ドラッグした四角の大きさで置きます（クリックだけなら決まった大きさ）。形は Googleスライドの図形と同じです。'),
-    h('div', { class: 'prop' }, h('span', null, '種類'), Seg(PRESET_KINDS, E.presetKind || 'curvedUpArrow', (v) => { E.presetKind = v; draw(); })));
+    h('div', { class: 'prop' }, PLabel('種類'), Seg(PRESET_KINDS, E.presetKind || 'curvedUpArrow', (v) => { E.presetKind = v; draw(); })));
 }
 function BlockToolPanel() {
   return h('div', null,
@@ -1529,7 +1529,7 @@ function PolyPanel() {
     h('p', { class: 'small' }, E.tool !== 'line'
       ? '曲げたい所を順に押していくと、点の間がなめらかにつながります。'
       : '角にしたい所を順に押していくと、点の間がまっすぐつながります（ギザギザも作れます）。'),
-    h('p', { class: 'muted small' }, '最後の点をもう一度押す（ダブルクリック）か Enter で完成。Esc でやめます。'),
+    h('p', { class: 'muted small tight' }, '最後の点をもう一度押すか Enter で完成、Esc でやめます。'),
     E.tool === 'cblock' ? WidthControl(E.blockW || 40, (v) => { E.blockW = v; if (E.poly) { E.poly.extra.width = v; polyHover(E.poly.pts[E.poly.pts.length - 1]); } else draw(); }, (v) => { E.blockW = v; if (E.poly) E.poly.extra.width = v; draw(); }) : null,
     n ? h('div', { class: 'panel-actions' },
       h('button', { class: 'btn small primary', disabled: n < 2, onclick: finishPoly }, `完成（${n}点）`),
@@ -1683,14 +1683,13 @@ function PersonPanel(shapes) {
   const nm = nextUp ? ix.byId[nextUp] : null;
   return h('div', null,
     h('div', { class: 'panel-title' }, '次に置く：', h('b', null, nm ? nm.no : '番号なし'), nm ? ` ${nm.name}` : ''),
-    h('div', { class: 'prop' }, h('span', null, '塗り'), Seg([['white', '白'], ['gray', '灰'], ['black', '黒']], E.personFill, (v) => { E.personFill = v; draw(); })),
-    h('div', { class: 'prop' }, h('span', null, '黒い円'), Seg([[false, 'なし'], [true, 'あり']], E.personRing, (v) => { E.personRing = v; draw(); })),
-    h('p', { class: 'muted small tight' }, '黒い円で囲むのは、役や人として扱うとき・一人ひとりとして見るときです。ふだんの立ち位置は赤の丸付き数字だけにします。'),
+    h('div', { class: 'prop' }, PLabel('塗り'), Seg([['white', '白'], ['gray', '灰'], ['black', '黒']], E.personFill, (v) => { E.personFill = v; draw(); })),
+    h('div', { class: 'prop' }, PLabel('黒い円', '黒い円で囲むのは、役や人として扱うとき・一人ひとりとして見るときです。ふだんの立ち位置は赤の丸付き数字だけにします。'), Seg([[false, 'なし'], [true, 'あり']], E.personRing, (v) => { E.personRing = v; draw(); })),
+    Sec(h('span', null, 'メンバー', Tip(E.swap ? '線を引いた名前は配置済みです。選んでタップすると、その人をタップした場所へ動かします。' : '線を引いた名前は配置済みです。選んでタップすると、同じ人をもう1人置きます（動かしたいときは「同じ人と入れ替える」をオンに）。'))),
     onStage(ix).length ? h('div', { class: 'chips' }, onStage(ix).map((m) => h('button', {
       key: 'c' + m.id, class: 'chip' + (placed.has(m.id) ? ' placed' : '') + (m.id === nextUp ? ' next' : ''),
       title: roleText(m) + (placed.has(m.id) ? (E.swap ? '（配置済み：タップした場所へ移動します）' : '（配置済み：もう1人置きます）') : ''), onclick: () => { E.personCid = m.id; E.personRid = null; draw(); },
     }, h('b', null, m.no), ' ', m.name, rolesOf(m).some((r) => r.label) ? h('small', null, ' ' + rolesOf(m).map((r) => r.label).filter(Boolean).join('・')) : null))) : h('p', { class: 'muted small' }, 'メンバー一覧が空です。ライブラリーページの「メンバー一覧」で入力すると番号を選べます。'),
-    h('p', { class: 'muted small' }, E.swap ? '線を引いた名前は配置済みです。選んでタップすると、その人をタップした場所へ動かします。' : '線を引いた名前は配置済みです。選んでタップすると、同じ人をもう1人置きます（動かしたいときは「同じ人と入れ替える」をオンに）。'),
     h('div', { class: 'panel-actions' },
       h('button', { class: 'btn tiny', onclick: () => { E.personCid = ''; E.personRid = null; draw(); } }, '番号なしの人'),
       h('button', { class: 'btn tiny', onclick: lineUpRest }, '未配置の全員を並べる')),
@@ -1706,8 +1705,7 @@ function RolePanel(shapes) {
     nextRole
       ? h('div', { class: 'panel-title' }, '次に置く：役 ', h('b', null, nextRole.name || nextRole.label), nextA ? `（${nextA.c.no} ${nextA.c.name}）` : '（役者未定）')
       : h('div', { class: 'panel-title' }, ix.roles.length ? '役をすべて配置しました' : '役の一覧が空です'),
-    h('div', { class: 'prop' }, h('span', null, '塗り'), Seg([['white', '白'], ['gray', '灰'], ['black', '黒']], E.personFill, (v) => { E.personFill = v; draw(); })),
-    h('div', { class: 'prop' }, h('span', null, '黒い円'), Seg([[false, 'なし'], [true, 'あり']], E.personRing, (v) => { E.personRing = v; draw(); })),
+    h('div', { class: 'prop' }, PLabel('塗り'), Seg([['white', '白'], ['gray', '灰'], ['black', '黒']], E.personFill, (v) => { E.personFill = v; draw(); })),
     ix.roles.length ? RoleChips(shapes, ix) : h('p', { class: 'muted small' }, 'メンバー一覧のページで役（キャラクター）を入れると、ここから置けます。'),
     RulesNote());
 }
@@ -1716,7 +1714,7 @@ function RolePanel(shapes) {
 function RoleChips(shapes, ix) {
   if (!ix.roles.length) return h('div', { class: 'role-chips-empty' });
   return h('div', { class: 'role-chips' },
-    h('div', { class: 'role-box-title' }, '役（キャラクター）'),
+    Sec(h('span', null, '役（キャラクター）', Tip('役で置いた人は、いつも役名と黒い円が出ます。メンバー一覧でその役を付けると、自動でその人の番号になります。'))),
     h('div', { class: 'chips' }, ix.roles.map((r) => {
       const a = ix.byRid[r.id];
       const placed = !!findPersonOfRole(shapes, ix, r.id);
@@ -1725,12 +1723,11 @@ function RoleChips(shapes, ix) {
         title: (a ? `${a.c.no} ${a.c.name}` : '役者未定') + (placed ? (E.swap ? '（配置済み：タップした場所へ移動します）' : '（配置済み：もう1人置きます）') : ''),
         onclick: () => { E.personRid = r.id; draw(); },
       }, r.name || r.label, h('small', null, a ? ' ' + a.c.no : ' 未定'));
-    })),
-    h('p', { class: 'muted small tight' }, '役で置いた人は、メンバー一覧でその役を付けると、自動でその人の番号になります。'));
+    })));
 }
 
 function FilterBar() {
-  return h('div', { class: 'prop filter-bar' }, h('span', null, '選べるもの'),
+  return h('div', { class: 'prop filter-bar' }, PLabel('選べるもの'),
     Seg([['all', 'すべて'], ['shapes', '図形'], ['cast', 'メンバー']], E.filter, (v) => {
       E.filter = v;
       E.sel = new Set([...E.sel].filter((id) => passes(E.shapes[id])));
@@ -1844,7 +1841,9 @@ function RoleToggles(members, title) {
 function AllRoles() {
   const ix = idx();
   const ids = placedCids(E.shapes, ix);
-  const members = onStage(ix).filter((c) => ids.has(c.id) && rolesOf(c).some((r) => r.label));
+  // 黒い円の人だけ（黒い円のない人には役名を出さない）
+  const ringed = new Set(Object.values(E.shapes).filter((s) => s && s.t === 'person' && s.ring && !personRole(s, ix)).map((s) => (personCast(s, ix) || {}).id));
+  const members = onStage(ix).filter((c) => ids.has(c.id) && ringed.has(c.id) && rolesOf(c).some((r) => r.label));
   if (!members.length) return null;
   return h('details', { class: 'role-all' },
     h('summary', null, `役名の表示（${members.length}人）`),
@@ -1889,6 +1888,14 @@ function textsToNames(texts) {
   commit(ch);
   toast('図形の名前にしました');
 }
+// 右の欄の部品：まとまりの見出し、項目名（折り返さない）、説明の「？」（押すと開く。マウスを乗せても出る）
+function Sec(title) { return h('div', { class: 'psec-title' }, title); }
+function Tip(text) {
+  if (!text) return null;
+  return h('details', { class: 'ptip' }, h('summary', { title: text, 'aria-label': '説明' }, '?'), h('div', { class: 'ptip-body' }, text));
+}
+function PLabel(label, tip) { return h('span', { class: 'plabel' }, label, Tip(tip)); }
+
 function SelPanel() {
   const list = selectedShapes();
   if (!list.length) {
@@ -1915,82 +1922,83 @@ function SelPanel() {
     const ix = idx();
     const m = personCast(one, ix);
     const pr = personRole(one, ix);
+    // だれか：番号と名前・役を1行で
+    parts.push(Sec('だれ'));
+    parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
+      h('input', {
+        key: 'no-' + one.id + '-' + personNo(one, ix), value: personNo(one, ix), class: 'num-in', inputmode: 'numeric', 'aria-label': '番号',
+        onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+        onchange: (e) => setPersonNo(one, e.target.value),
+      }),
+      m ? h('span', { class: 'who-name' }, m.name || '名前なし', roleText(m) ? h('small', null, `（${roleText(m)}）`) : null) : h('span', { class: 'muted small' }, pr ? '役者未定' : '番号なし')));
     if (ix.roles.length || one.rid) {
-      parts.push(h('label', { class: 'prop' }, h('span', null, '役'),
+      parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。'),
         Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => setPersonRole(one, e.target.value) },
           h('option', { value: '' }, '（役で置かない）'),
           ix.roles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
       // 役者をここで替える（すべての図とメンバー一覧に反映）
       if (pr) {
-        parts.push(h('label', { class: 'prop' }, h('span', null, '役者'),
+        parts.push(h('div', { class: 'prop' }, PLabel('役者', '役者を替えると、この役で置いたすべての図の人とメンバー一覧が一緒に変わります（図の「元に戻す」では戻りません）。'),
           Select({ redraw: draw, value: pr.c ? pr.c.id : '', onchange: (e) => setActor(pr.role, e.target.value) },
             h('option', { value: '' }, '未定'),
             onStage(ix).map((c) => h('option', { key: c.id, value: c.id }, `${c.no} ${c.name || '名前なし'}${roleText(c) ? '（' + roleText(c) + '）' : ''}`)))));
-        parts.push(h('p', { class: 'muted small tight' }, '役者を替えると、この役で置いたすべての図の人とメンバー一覧が一緒に変わります。'));
       }
     }
     // この図だけの役名（メンバーで置いた人。役の一覧・メンバー一覧には載らない）
-    if (m) {
-      parts.push(h('label', { class: 'prop' }, h('span', null, 'この図の役'),
+    if (m && one.ring) {
+      parts.push(h('div', { class: 'prop' }, PLabel('この図の役', 'その場面にしか出ないモブなどに。入れると、メンバー一覧の役名の代わりにこの役名が出ます。役の一覧・メンバー一覧には載りません。'),
         h('input', {
-          key: 'sr-' + one.id, value: one.sceneRole || '', placeholder: '例：村人、兵士（この図だけ）', class: 'grow',
+          key: 'sr-' + one.id, value: one.sceneRole || '', placeholder: '例：村人（この図だけ）', class: 'grow', 'aria-label': 'この図の役',
           oninput: (e) => { E.temp[one.id] = { ...one, sceneRole: e.target.value }; draw(); },
           onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
           onchange: (e) => { const v = e.target.value.trim(); const n = { ...E.shapes[one.id] }; if (v) n.sceneRole = v; else delete n.sceneRole; commit({ [one.id]: n }); },
         })));
-      parts.push(h('p', { class: 'muted small tight' }, 'その場面にしか出ないモブなどに。入れると、メンバー一覧の役名の代わりにこの役名が出ます。'));
     }
-    parts.push(h('label', { class: 'prop' }, h('span', null, '番号'),
+    if (!pr && (!m || one.ring)) parts.push(h('div', { class: 'prop' }, PLabel(m ? '書き添え' : '役名', m ? '役名の横に足す文字です。' : '番号なしの人の横に出す名前です。'),
       h('input', {
-        key: 'no-' + one.id + '-' + personNo(one, ix), value: personNo(one, ix), class: 'num-in', inputmode: 'numeric',
-        onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
-        onchange: (e) => setPersonNo(one, e.target.value),
-      }),
-      m ? h('span', { class: 'small' }, `${m.name}${roleText(m) ? '（' + roleText(m) + '）' : ''}`) : h('span', { class: 'muted small' }, pr ? '役者未定' : '番号なし')));
-    parts.push(h('p', { class: 'muted small tight' }, E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'));
-    if (!pr) parts.push(h('label', { class: 'prop' }, h('span', null, m ? '書き添え' : '役名'),
-      h('input', {
-        key: 'lb-' + one.id, value: one.label || '', placeholder: m ? '役名の横に足す文字' : '例：村人、兵士', class: 'grow',
+        key: 'lb-' + one.id, value: one.label || '', placeholder: m ? '役名の横に足す文字' : '例：村人、兵士', class: 'grow', 'aria-label': m ? '書き添え' : '役名',
         oninput: (e) => { E.temp[one.id] = { ...one, label: e.target.value }; draw(); },
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
         onchange: (e) => commit({ [one.id]: { ...E.shapes[one.id], label: e.target.value.trim() } }),
       })));
   }
   if (persons.length) {
+    const ixp = idx();
+    const allRole = persons.every((x) => personRole(x, ixp)); // 役で置いた人だけ（黒い円・キャラ名はいつも出る）
+    parts.push(Sec(one ? '見た目' : `見た目（${persons.length}人）`));
     const f = persons.every((s) => s.fill === persons[0].fill) ? persons[0].fill : null;
-    parts.push(h('div', { class: 'prop' }, h('span', null, '塗り'), Seg([['white', '白'], ['gray', '灰'], ['black', '黒']], f || 'white', (v) => setProps({ fill: v }, (s) => s.t === 'person'))));
+    parts.push(h('div', { class: 'prop' }, PLabel('塗り'), Seg([['white', '白'], ['gray', '灰'], ['black', '黒']], f || 'white', (v) => setProps({ fill: v }, (s) => s.t === 'person'))));
     const r = persons.every((s) => (s.r || 20) === (persons[0].r || 20)) ? persons[0].r || 20 : null;
-    parts.push(h('div', { class: 'prop' }, h('span', null, '大きさ'), Seg([[15, '小'], [20, '中'], [27, '大']], r, (v) => setProps({ r: v }, (s) => s.t === 'person'))));
-    parts.push(h('div', { class: 'panel-actions' },
-      h('button', { class: 'btn small', title: '選んだ人を、近いほうの袖（上手・下手）へ動かします', onclick: exitPersons }, `はける（${persons.length}人）`),
-      h('button', { class: 'btn small', title: '左右の袖にいる人を、番号順に2人ずつ上から並べます', onclick: () => alignWings() }, '袖を整列')));
-    const ring = persons.every((s) => !!s.ring === !!persons[0].ring) ? !!persons[0].ring : null;
-    parts.push(h('div', { class: 'prop' }, h('span', null, '黒い円'), Seg([[false, 'なし'], [true, 'あり']], ring, (v) => setProps({ ring: v }, (s) => s.t === 'person'))));
-    parts.push(h('p', { class: 'muted small tight' }, '黒い円で囲むのは、役や人として扱うとき・一人ひとりとして見るときです。ふだんの立ち位置は赤の丸付き数字だけにします。'));
+    parts.push(h('div', { class: 'prop' }, PLabel('大きさ'), Seg([[15, '小'], [20, '中'], [27, '大']], r, (v) => setProps({ r: v }, (s) => s.t === 'person'))));
+    if (!allRole) {
+      const ring = persons.every((s) => !!s.ring === !!persons[0].ring) ? !!persons[0].ring : null;
+      parts.push(h('div', { class: 'prop' }, PLabel('黒い円', '黒い円で囲むのは、役や人として扱うとき・一人ひとりとして見るときです。ふだんの立ち位置は赤の丸付き数字だけにします。「あり」にすると、キャラ名・この図の役・書き添えを付けられます。役で置いた人は、いつも黒い円です。'), Seg([[false, 'なし'], [true, 'あり']], ring, (v) => setProps({ ring: v }, (s) => s.t === 'person'))));
+    }
     const ol = persons.every((s) => (s.outline || 'circle') === (persons[0].outline || 'circle')) ? persons[0].outline || 'circle' : null;
-    parts.push(h('div', { class: 'prop' }, h('span', null, '囲みの形'), Seg([['circle', '丸'], ['square', '四角'], ['tri', '三角']], ol, (v) => setProps(v === 'circle' ? { outline: 'circle' } : { outline: v, ring: true }, (s) => s.t === 'person'))));
+    parts.push(h('div', { class: 'prop' }, PLabel('囲みの形'), Seg([['circle', '丸'], ['square', '四角'], ['tri', '三角']], ol, (v) => setProps(v === 'circle' ? { outline: 'circle' } : { outline: v, ring: true }, (s) => s.t === 'person'))));
     {
-      const ixx = idx();
-      const ms = persons.map((x) => personCast(x, ixx)).filter((m) => m && rolesOf(m).some((r) => r.label));
+      const ms = persons.filter((x) => !personRole(x, ixp) && x.ring).map((x) => personCast(x, ixp)).filter((m) => m && rolesOf(m).some((r) => r.label));
       if (ms.length) {
         const states = ms.flatMap((m) => rolesOf(m).map((r, i) => (r.label ? visOf(m.id, i) : null)).filter((x) => x !== null));
         const cur = states.every((x) => x) ? true : states.every((x) => !x) ? false : null;
-        parts.push(h('div', { class: 'prop' }, h('span', null, 'キャラ名'),
-          Seg([[true, '表示'], [false, '隠す'], ['auto', '自動']], cur, (v) => setRolesMany(ms, v))));
-        parts.push(h('p', { class: 'muted small tight' }, `選んだ${ms.length > 1 ? ms.length + '人' : '人'}のキャラ名をまとめて切り替えます。「自動」は、黒い円で囲んだ人だけ表示します。`));
+        parts.push(h('div', { class: 'prop' }, PLabel('キャラ名', `黒い円の${ms.length > 1 ? ms.length + '人' : '人'}のキャラ名を切り替えます。黒い円のない人には出ません。役で置いた人は、いつも表示します。`),
+          Seg([[true, '表示'], [false, '隠す']], cur, (v) => setRolesMany(ms, v))));
       }
     }
+    parts.push(Sec('動かす'));
+    parts.push(h('div', { class: 'panel-actions' },
+      h('button', { class: 'btn small', title: '選んだ人を、近いほうの袖（上手・下手）へ動かします', onclick: exitPersons }, `はける（${persons.length}人）`),
+      h('button', { class: 'btn small', title: '左右の袖にいる人を、番号順に2人ずつ上から並べます', onclick: () => alignWings() }, '袖を整列')));
     const movable = selectedPersons();
     if (movable.length >= 2) {
       const hasPrev = !!previousShapes(E.id);
       parts.push(h('div', { class: 'fill-box' },
-        h('div', { class: 'role-box-title' }, `メンバーの自動入れ替え（${movable.length}人）`),
+        h('div', { class: 'role-box-title' }, `メンバーの自動入れ替え（${movable.length}人）`, Tip(hasPrev
+          ? '立ち位置はそのままで番号を入れ替えます。最小ストレッチは、ひとつ前の図（トラックの最初の図なら、前のトラックの最後の図）からの移動がいちばん少なくなる並びにします。'
+          : '立ち位置はそのままで番号を入れ替えます。最小ストレッチは、ひとつ前の図があるときに使えます。')),
         h('div', { class: 'panel-actions tight-top' },
           h('button', { class: 'btn small', onclick: startHeight }, '身長順'),
-          h('button', { class: 'btn small', disabled: !hasPrev, onclick: reassignStretch }, '最小ストレッチ')),
-        h('div', { class: 'muted small' }, hasPrev
-          ? '立ち位置はそのままで番号を入れ替えます。最小ストレッチは、ひとつ前の図（トラックの最初の図なら、前のトラックの最後の図）からの移動がいちばん少なくなる並びにします。'
-          : '立ち位置はそのままで番号を入れ替えます。最小ストレッチは、ひとつ前の図があるときに使えます。')));
+          h('button', { class: 'btn small', disabled: !hasPrev, onclick: reassignStretch }, '最小ストレッチ'))));
     }
   }
   if (list.some((x) => Array.isArray(x.labelOff) || Array.isArray(x.nameOff))) {
@@ -2003,8 +2011,10 @@ function SelPanel() {
     }, '名前・キャラ名の位置を自動に戻す')));
   }
   if (one && canName(one)) {
-    parts.push(h('label', { class: 'prop' }, h('span', null, '名前'),
+    parts.push(Sec('名前'));
+    parts.push(h('label', { class: 'prop' },
       h('input', {
+        'aria-label': '名前',
         key: 'nm-' + one.id, value: one.name || '', placeholder: one.t === 'line' || one.t === 'arrow' ? '例：花道、行列' : '例：森、台座、太陽', class: 'grow',
         oninput: (e) => { E.temp[one.id] = { ...one, name: e.target.value }; draw(); },
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
@@ -2014,7 +2024,7 @@ function SelPanel() {
   const named = list.filter(canName);
   if (named.some((x) => x.name)) {
     const shown = named.every((x) => x.showName !== false);
-    parts.push(h('div', { class: 'prop' }, h('span', null, '名前の表示'), Seg([[true, '表示'], [false, '隠す']], shown, (v) => setProps({ showName: v }, (x) => canName(x)))));
+    parts.push(h('div', { class: 'prop' }, PLabel('表示'), Seg([[true, '表示'], [false, '隠す']], shown, (v) => setProps({ showName: v }, (x) => canName(x)))));
   }
   if (fillables.length) {
     const ix = idx();
@@ -2022,69 +2032,77 @@ function SelPanel() {
     const hasPrev = !!previousShapes(E.id);
     const fmode = E.fillMode || (hasPrev ? 'stretch' : 'random');
     const where = fillables.every((x) => x.t === 'line') ? '線に沿って' : '図形の中へ';
+    parts.push(Sec('人を入れる'));
     parts.push(h('div', { class: 'fill-box' },
       h('div', { class: 'fill-row' },
         h('button', { class: 'btn small primary', disabled: !restN, onclick: () => fillRegions(fillables) }, '残りの人で埋める'),
         h('label', { class: 'fill-n' }, h('input', {
           value: E.fillCount, placeholder: String(restN), inputmode: 'numeric', 'aria-label': '入れる人数',
           oninput: (e) => { E.fillCount = e.target.value.replace(/[^0-9]/g, ''); },
-        }), '人')),
-      hasPrev ? h('div', { class: 'prop' }, h('span', null, '並べ方'), Seg([['stretch', '最小ストレッチ'], ['random', 'ランダム']], fmode, (v) => { E.fillMode = v; draw(); })) : null,
-      h('div', { class: 'muted small' }, !restN ? 'メンバー全員がこの図に置かれています。'
-        : fmode === 'stretch' ? `まだ置いていない${restN}人を、ひとつ前の図からの移動が少なくなるように${where}並べます（人数は空欄なら全員）。`
-          : `まだ置いていない${restN}人から、${where}ほどよく散らして並べます（人数は空欄なら全員）。`)));
+        }), '人'),
+        Tip(!restN ? 'メンバー全員がこの図に置かれています。'
+          : fmode === 'stretch' ? `まだ置いていない${restN}人を、ひとつ前の図からの移動が少なくなるように${where}並べます（人数は空欄なら全員）。`
+            : `まだ置いていない${restN}人から、${where}ほどよく散らして並べます（人数は空欄なら全員）。`)),
+      hasPrev ? h('div', { class: 'prop' }, PLabel('並べ方'), Seg([['stretch', '最小ストレッチ'], ['random', 'ランダム']], fmode, (v) => { E.fillMode = v; draw(); })) : null));
   }
   const lines = list.filter((x) => x.t === 'line' && x.style !== 'block'); // 太い曲線矢印は線の太さを使わない
   const stroked = regions.concat(lines);
   if (one && one.t === 'line' && one.mode !== 'free') {
     const cur = one.mode === 'straight' || !one.mode ? 'straight' : 'smooth';
-    parts.push(h('div', { class: 'prop' }, h('span', null, '種類'), Seg([['straight', '直線'], ['smooth', '曲線']], cur, (v) => { if (v !== cur || one.mode === 'curve') setLineMode(one, v); })));
-    parts.push(h('div', { class: 'prop' }, h('span', null, '矢印'), Seg([['none', 'なし'], ['end', '片側'], ['both', '両側']], one.head || 'none', (v) => setProps({ head: v }))));
+    parts.push(Sec('形'));
+    parts.push(h('div', { class: 'prop' }, PLabel('種類', '丸い点をドラッグすると形を直せます。'), Seg([['straight', '直線'], ['smooth', '曲線']], cur, (v) => { if (v !== cur || one.mode === 'curve') setLineMode(one, v); })));
+    parts.push(h('div', { class: 'prop' }, PLabel('矢印'), Seg([['none', 'なし'], ['end', '片側'], ['both', '両側']], one.head || 'none', (v) => setProps({ head: v }))));
     if (one.head && one.head !== 'none') {
-      parts.push(h('div', { class: 'prop' }, h('span', null, '形'), Seg([['line', '線'], ['block', '太矢印']], one.style || 'line', (v) => setProps({ style: v, width: one.width || 40 }))));
+      parts.push(h('div', { class: 'prop' }, PLabel('形'), Seg([['line', '線'], ['block', '太矢印']], one.style || 'line', (v) => setProps({ style: v, width: one.width || 40 }))));
       if (one.style === 'block') parts.push(WidthControl(one.width || 40, (v) => setWidthLive([one], v), (v) => { E.blockW = v; setProps({ width: v }); }));
     }
-    parts.push(h('p', { class: 'muted small tight' }, '丸い点をドラッグすると形を直せます。'));
   }
+  if (stroked.length || regions.length) parts.push(Sec(regions.length ? '線と塗り' : '線の見た目'));
   if (stroked.length) {
     const g = stroked[0];
-    parts.push(h('div', { class: 'prop' }, h('span', null, '線'), Seg([[false, '実線'], [true, '点線']], !!g.dashed, (v) => setProps({ dashed: v }, (x) => stroked.includes(x)))));
-    parts.push(h('div', { class: 'prop' }, h('span', null, '太さ'), Seg([[2, '細'], [3, '普通'], [5, '太']], g.sw || 3, (v) => setProps({ sw: v }, (x) => stroked.includes(x)))));
+    parts.push(h('div', { class: 'prop' }, PLabel('線'), Seg([[false, '実線'], [true, '点線']], !!g.dashed, (v) => setProps({ dashed: v }, (x) => stroked.includes(x)))));
+    parts.push(h('div', { class: 'prop' }, PLabel('太さ'), Seg([[2, '細'], [3, '普通'], [5, '太']], g.sw || 3, (v) => setProps({ sw: v }, (x) => stroked.includes(x)))));
   }
   if (regions.length) {
     const g = regions[0];
-    parts.push(h('div', { class: 'prop' }, h('span', null, '塗り'), Seg([['none', 'なし'], ['light', '薄い灰'], ['white', '白']], g.fill || 'none', (v) => setProps({ fill: v }, (x) => regions.includes(x)))));
-    if (one && one.t === 'rect') parts.push(h('div', { class: 'prop' }, h('span', null, '角'), Seg([[true, '丸い'], [false, '四角']], !!one.round, (v) => setProps({ round: v }))));
+    parts.push(h('div', { class: 'prop' }, PLabel('塗り'), Seg([['none', 'なし'], ['light', '薄い灰'], ['white', '白']], g.fill || 'none', (v) => setProps({ fill: v }, (x) => regions.includes(x)))));
+    if (one && one.t === 'rect') parts.push(h('div', { class: 'prop' }, PLabel('角'), Seg([[true, '丸い'], [false, '四角']], !!one.round, (v) => setProps({ round: v }))));
   }
   if (one && one.t === 'preset') {
-    parts.push(h('div', { class: 'prop' }, h('span', null, '種類'), Seg(PRESET_KINDS, one.preset, (v) => { E.presetKind = v; setProps({ preset: v, adj: null }); })));
-    parts.push(h('div', { class: 'prop' }, h('span', null, '左右'), Seg([[false, 'そのまま'], [true, '反転']], !!one.fh, (v) => setProps({ fh: v }))));
+    parts.push(Sec('形'));
+    parts.push(h('div', { class: 'prop' }, PLabel('種類'), Seg(PRESET_KINDS, one.preset, (v) => { E.presetKind = v; setProps({ preset: v, adj: null }); })));
+    parts.push(h('div', { class: 'prop' }, PLabel('左右'), Seg([[false, 'そのまま'], [true, '反転']], !!one.fh, (v) => setProps({ fh: v }))));
   }
   if (one && one.t === 'arrow') {
-    parts.push(h('div', { class: 'prop' }, h('span', null, '種類'), Seg([['line', '線'], ['block', '太矢印']], one.style || 'line', (v) => setProps({ style: v }))));
+    parts.push(Sec('形'));
+    parts.push(h('div', { class: 'prop' }, PLabel('種類'), Seg([['line', '線'], ['block', '太矢印']], one.style || 'line', (v) => setProps({ style: v }))));
     if ((one.style || 'line') === 'line') {
-      parts.push(h('div', { class: 'prop' }, h('span', null, '先端'), Seg([['end', '片側'], ['both', '両側'], ['none', 'なし']], one.head || 'end', (v) => setProps({ head: v }))));
-      parts.push(h('div', { class: 'prop' }, h('span', null, '線'), Seg([[false, '実線'], [true, '点線']], !!one.dashed, (v) => setProps({ dashed: v }))));
+      parts.push(h('div', { class: 'prop' }, PLabel('先端'), Seg([['end', '片側'], ['both', '両側'], ['none', 'なし']], one.head || 'end', (v) => setProps({ head: v }))));
+      parts.push(h('div', { class: 'prop' }, PLabel('線'), Seg([[false, '実線'], [true, '点線']], !!one.dashed, (v) => setProps({ dashed: v }))));
     } else {
       parts.push(WidthControl(one.width || 46, (v) => setWidthLive([one], v), (v) => { E.blockW = v; setProps({ width: v }); }));
     }
   }
   if (one && one.t === 'text') {
-    parts.push(h('label', { class: 'prop col' }, h('span', null, '文字'),
+    parts.push(Sec('文字'));
+    parts.push(h('label', { class: 'prop col' },
       h('textarea', {
+        'aria-label': '文字',
         key: 'tx-' + one.id, rows: 2, value: one.text || '',
         ref: (el) => { if (E.focusText === one.id) { E.focusText = null; el.focus(); el.select(); } },
         oninput: (e) => { E.temp[one.id] = { ...one, text: e.target.value }; draw(); },
         onchange: (e) => commit({ [one.id]: { ...E.shapes[one.id], text: e.target.value } }),
       })));
-    parts.push(h('div', { class: 'prop' }, h('span', null, '大きさ'), Seg([[18, '小'], [24, '中'], [34, '大'], [48, '特大']], one.size || 24, (v) => setProps({ size: v }))));
-    parts.push(h('div', { class: 'prop' }, h('span', null, '色'), Seg([['black', '黒'], ['red', '赤']], one.color || 'black', (v) => setProps({ color: v }))));
-    parts.push(h('div', { class: 'prop' }, h('span', null, '太字'), Seg([[false, 'なし'], [true, 'あり']], !!one.bold, (v) => setProps({ bold: v }))));
+    parts.push(h('div', { class: 'prop' }, PLabel('大きさ'), Seg([[18, '小'], [24, '中'], [34, '大'], [48, '特大']], one.size || 24, (v) => setProps({ size: v }))));
+    parts.push(h('div', { class: 'prop' }, PLabel('色'), Seg([['black', '黒'], ['red', '赤']], one.color || 'black', (v) => setProps({ color: v }))));
+    parts.push(h('div', { class: 'prop' }, PLabel('太字'), Seg([[false, 'なし'], [true, 'あり']], !!one.bold, (v) => setProps({ bold: v }))));
   }
   if (one && (one.t === 'ellipse' || one.t === 'rect' || one.t === 'text')) {
-    parts.push(h('div', { class: 'prop' }, h('span', null, '回転'), Seg([[0, '0°'], [45, '45°'], [90, '90°'], [135, '135°']], one.rot || 0, (v) => setProps({ rot: v }))));
+    if (one.t !== 'text') parts.push(Sec('向き'));
+    parts.push(h('div', { class: 'prop' }, PLabel('回転'), Seg([[0, '0°'], [45, '45°'], [90, '90°'], [135, '135°']], one.rot || 0, (v) => setProps({ rot: v }))));
   }
   // 人として取り込まれたもの（石ころ・草など）を、名前つきの円の図形にする
+  parts.push(Sec('操作'));
   const inTexts = list.filter((x) => x.t === 'text' && textInRegion(x, Object.values(E.shapes)));
   if (inTexts.length) {
     parts.push(h('div', { class: 'prop' },
