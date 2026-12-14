@@ -510,6 +510,32 @@ async function moveItem(w, b, items, i, to) {
   await db.update(blockPath(w, b), patch);
 }
 
+// 図・写真を、文章の欄の cut 行目の前に入れる（文章はそこで2つに分ける）
+async function moveIntoText(w, b, items, i, textId, cut) {
+  const path = blockPath(w, b);
+  const patch = { ...takePending(path) };
+  const raw = (b.items && b.items[textId]) || items.find((x) => x.id === textId);
+  const text = raw.text || '';
+  const lines = text.split('\n');
+  if (cut <= 0 || cut >= lines.length) return;
+  const pos = lines.slice(0, cut).reduce((n, ln) => n + ln.length + 1, 0);
+  const { before, after } = splitText(text, raw.marks || [], pos);
+  if (!before) return;
+  const moving = items[i];
+  const rest = items.filter((_, k) => k !== i);
+  const t = rest.findIndex((x) => x.id === textId);
+  patch[`items.${textId}.text`] = before.text;
+  patch[`items.${textId}.marks`] = before.marks;
+  const tail = after ? { id: newId(8), kind: 'text', ...after } : null;
+  const seq = [...rest.slice(0, t + 1), moving, ...(tail ? [tail] : []), ...rest.slice(t + 1)];
+  seq.forEach((it, k) => {
+    if (it === tail) { const { id, ...r } = it; patch[`items.${id}`] = { ...r, order: k + 1 }; }
+    else patch[`items.${it.id}.order`] = k + 1;
+  });
+  await db.update(path, patch);
+  touch(w, S.route.params.d);
+}
+
 // 説明・図・写真を、つまみをドラッグ（スマホは指）して並べ替える。
 // 高さがまちまちなので、動かしている間は画面の要素を直接ずらし、離したときに順番を保存する
 function startItemDrag(e, w, b, items, i) {
@@ -524,11 +550,42 @@ function startItemDrag(e, w, b, items, i) {
   const myH = rects[i].height + gap;
   const startY = e.clientY;
   let to = i;
+  // 図・写真は、文章の欄の行と行の間にも落とせる（落とした所で文章を2つに分ける）
+  let into = null; // { itemId, cut（何行目の前で分けるか） }
+  const mark = document.createElement('div');
+  mark.className = 'drop-line';
+  const canSplit = items[i].kind !== 'text';
+  const textGap = (y) => {
+    if (!canSplit) return null;
+    for (let k = 0; k < els.length; k++) {
+      const tid = els[k].dataset.item;
+      const tit = items.find((x) => x.id === tid);
+      if (k === i || !tit || tit.kind !== 'text') continue;
+      const lines = [...els[k].querySelectorAll('.note-ed .rl')];
+      if (lines.length < 2) continue;
+      const lr = lines.map((x) => x.getBoundingClientRect());
+      if (y < lr[0].top + lr[0].height / 2 || y > lr[lr.length - 1].bottom - lr[lr.length - 1].height / 2) continue;
+      let best = 1;
+      for (let j = 1; j < lr.length; j++) if (Math.abs(lr[j].top - y) < Math.abs(lr[best].top - y)) best = j;
+      return { itemId: tid, cut: best, rect: { left: lr[best].left, width: lr[best].width, top: (lr[best - 1].bottom + lr[best].top) / 2 } };
+    }
+    return null;
+  };
   el.classList.add('dragging');
   try { e.target.setPointerCapture(e.pointerId); } catch (er) { /* noop */ }
   const move = (ev) => {
     const dy = ev.clientY - startY;
     el.style.transform = `translateY(${dy}px)`;
+    into = textGap(ev.clientY);
+    if (into) {
+      els.forEach((x, k) => { if (k !== i) x.style.transform = ''; });
+      Object.assign(mark.style, { left: into.rect.left + 'px', width: into.rect.width + 'px', top: (into.rect.top - 1.5) + 'px' });
+      if (!mark.parentNode) document.body.appendChild(mark);
+      if (ev.clientY < 80) window.scrollBy(0, -10);
+      else if (ev.clientY > window.innerHeight - 60) window.scrollBy(0, 10);
+      return;
+    }
+    mark.remove();
     // 動かしている項目の真ん中が、ほかの項目の真ん中を越えたら入れ替える
     const mid = rects[i].top + rects[i].height / 2 + dy;
     to = i;
@@ -550,10 +607,12 @@ function startItemDrag(e, w, b, items, i) {
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
     el.classList.remove('dragging');
+    mark.remove();
     // 元の位置へ戻るアニメーションは出さない（すぐに新しい順番で描き直すため）
     els.forEach((x) => { x.style.transition = 'none'; x.style.transform = ''; });
     setTimeout(() => els.forEach((x) => { x.style.transition = ''; }), 300);
-    if (to !== i) moveItem(w, b, items, i, to);
+    if (into) moveIntoText(w, b, items, i, into.itemId, into.cut);
+    else if (to !== i) moveItem(w, b, items, i, to);
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);

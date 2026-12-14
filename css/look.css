@@ -439,3 +439,5 @@
 .keep-dlg { overflow-y: auto; }
 /* 選んでいないカード：長いコメント・返信は3行まで（選ぶと全部） */
 .cmt-card:not(.on) .cmt-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* 図・写真を文章の行と行の間に落とすときの印 */
+.drop-line { position: fixed; z-index: 80; height: 3px; border-radius: 2px; background: var(--sel); pointer-events: none; }
