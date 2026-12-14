@@ -542,8 +542,12 @@ textarea { resize: vertical; line-height: 1.55; }
 .thumb .pres-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 /* ほかの人の文字カーソル */
 .pres-carets { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 40; }
-.pres-carets .pc { position: absolute; width: 2px; margin-left: -1px; }
-.pres-carets .pc-name { position: absolute; left: -1px; bottom: 100%; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; padding: 3px 5px; border-radius: 3px 3px 3px 0; white-space: nowrap; }
+.pres-carets .pc { position: absolute; width: 2px; margin-left: -1px; pointer-events: auto; }
+/* 名前は、バーにマウスを乗せたときだけ出す（ふだんは文字にかぶらないよう、バーと上の小さな印だけ） */
+.pres-carets .pc::before { content: ''; position: absolute; left: -4px; right: -4px; top: -6px; bottom: 0; }
+.pres-carets .pc::after { content: ''; position: absolute; left: -2px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: inherit; }
+.pres-carets .pc-name { position: absolute; left: -1px; bottom: 100%; margin-bottom: 3px; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; padding: 3px 5px; border-radius: 3px 3px 3px 0; white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 0.12s; }
+.pres-carets .pc:hover .pc-name { opacity: 1; visibility: visible; }
 body.modal-open .pres-carets { display: none; }
 /* 図の編集画面の、ほかの人のマウスの位置（0.07秒ごとに届くので、その間をなめらかにつなぐ） */
 .pres-ptrs { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 90; }
