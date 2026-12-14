@@ -109,7 +109,7 @@ function iou(a, b, mask) {
 
 // ---------- 見比べる文字の候補 ----------
 const KANA = 'ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろわをんァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロワヲンヴー';
-const COMMON = '森林木花草台座土街灯石岩舞川山海空太陽月星雲雨雪風鳥鹿馬犬猫根組道門城家椅子机幕袖客席上下手前後左右中央男女王妃魔女城塔橋船車火水光影列隊群舞旋回割根っこリンゴ';
+const COMMON = '森林木花草台座土街灯石岩舞川山海空太陽月星雲雨雪風鳥鹿馬犬猫根組道門城家椅子机幕袖客席上下手前後左右中央男女王妃魔女城塔橋船車火水光影列隊群舞旋回割根っこリンゴ幹枝葉';
 const ASCII = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const refCache = new Map();
 async function refsFor(chars) {
@@ -533,16 +533,25 @@ export async function convertDrawing(page, fig, { chars = '', frame = null, word
     const tc = ctr(p);
     const owner = persons.find((x) => (x.circle || x.plain || x.fill === 'black') && Math.hypot(x.c[0] - tc[0], x.c[1] - tc[1]) < x.d * 0.55) ||
       persons.filter((x) => x.nc && Math.hypot(x.nc[0] - tc[0], x.nc[1] - tc[1]) < x.nd * 0.55).sort((a, b) => Math.hypot(a.nc[0] - tc[0], a.nc[1] - tc[1]) - Math.hypot(b.nc[0] - tc[0], b.nc[1] - tc[1]))[0];
-    // 人の円の中の1字は、役の表記（1字のもの：「根」「幹」など）のどれかとして読み直す（小さく斜めの字は、ほかの字と読み違えやすい）
-    if (owner && !real && labelRefs.length && out.join('').length === 1) {
-      const r = raster(sp.map((s2) => s2.pts));
+    // 人の円の中の1字（「根」「幹」など）：斜めに傾けて書いてあることが多いので、まっすぐに戻してから読み直す。
+    // 1字だけだと並びから傾きがわからないので、線の向き（漢字は縦横の線が多い）から傾きを決め、90度ずつ4通り試す
+    if (owner && !real && !p._rot && out.join('').length === 1) {
+      const a0 = strokeAngle(sp);
+      // かなは斜めの線が多くて向きを読み違えるので、まっすぐでない漢字1字のときだけ読み直す
+      const rots = Math.abs(a0) > (5 * Math.PI) / 180 ? [0, 1, 2, 3].map((k) => a0 + (k * Math.PI) / 2) : [];
+      // 役の表記（1字）は少しだけ優先する
+      const refs = [...labelRefs.map((r) => ({ ...r, label: true })), ...textRefs];
       let best = '', bs = 0;
-      for (const ref of labelRefs) {
-        const a2 = Math.min(r.aspect, ref.aspect) / Math.max(r.aspect, ref.aspect);
-        const v = iou(r.bm, ref.bm) * (0.6 + 0.4 * a2);
-        if (v > bs) { bs = v; best = ref.ch; }
+      for (const a of rots) {
+        const rq = a ? rotatePath(p, -a) : p;
+        const r = raster(subpaths(rq.path).map((s2) => s2.pts));
+        for (const ref of refs) {
+          const a2 = Math.min(r.aspect, ref.aspect) / Math.max(r.aspect, ref.aspect);
+          const v = iou(r.bm, ref.bm) * (0.6 + 0.4 * a2) * (ref.label ? 1.08 : 1) * (ref.ascii ? 0.85 : 1);
+          if (v > bs) { bs = v; best = ref.ch; }
+        }
       }
-      if (best && bs > 0.2) out.splice(0, out.length, best);
+      if (best && bs > 0.3 && /\p{Script=Han}/u.test(best)) out.splice(0, out.length, best);
     }
     if (owner) { (owner.texts = owner.texts || []).push({ y: p.y0, x: p.x0, t: out.join('') }); continue; }
     const [tx, ty] = M(ctr(p));
@@ -702,6 +711,22 @@ function slantOf(p) {
   // 細長く並んでいて、はっきり傾いているときだけ
   if (l1 < l2 * 6 || Math.abs(a) < (12 * Math.PI) / 180 || Math.abs(a) > (78 * Math.PI) / 180) return 0;
   return a;
+}
+// 字の線の向き（-45〜45度）。輪郭の辺の向きを、長さの重みで 90 度ごとにまとめていちばん多い向き
+function strokeAngle(sp) {
+  const bins = new Array(90).fill(0);
+  for (const s of sp) for (let i = 0; i < s.pts.length; i++) {
+    const a = s.pts[i], b = s.pts[(i + 1) % s.pts.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!len) continue;
+    let d = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    d = ((d % 90) + 90) % 90;
+    bins[Math.floor(d) % 90] += len;
+  }
+  let bi = 0, bv = -1;
+  for (let i = 0; i < 90; i++) { const v = bins[(i + 89) % 90] + bins[i] * 2 + bins[(i + 1) % 90]; if (v > bv) { bv = v; bi = i; } }
+  const deg = bi + 0.5 > 45 ? bi + 0.5 - 90 : bi + 0.5;
+  return (deg * Math.PI) / 180;
 }
 function rotPt(pt, c, a) {
   const co = Math.cos(a), si = Math.sin(a), dx = pt[0] - c[0], dy = pt[1] - c[1];
