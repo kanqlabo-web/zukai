@@ -1925,10 +1925,12 @@ function SelPanel() {
     const m = personCast(one, ix);
     const pr = personRole(one, ix);
     // オーディション役の人（メンバーで置いて、役はほぼ確定）：役は見せるだけ。この図の役・書き添えは出さない
-    const audRole = m && !pr ? rolesOf(m).map((r) => roleLink(r, ix.allRoles)).find((r) => r && r.aud) : null;
+    // オーディション役の人（メンバーで置いて、役はほぼ確定）：役で置いた人と同じ欄で、役者は見せるだけ
+    const audRole = pr ? (pr.role.aud ? pr.role : null) : m ? rolesOf(m).map((r) => roleLink(r, ix.allRoles)).find((r) => r && r.aud) : null;
+    const audActor = audRole ? (pr ? pr.c : m) : null;
     // だれか：番号と名前・役を1行で
     parts.push(Sec('だれ'));
-    if (!pr) parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
+    if (!pr && !audRole) parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
       h('input', {
         key: 'no-' + one.id + '-' + personNo(one, ix), value: personNo(one, ix), class: 'num-in', inputmode: 'numeric', 'aria-label': '番号',
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
@@ -1936,8 +1938,12 @@ function SelPanel() {
       }),
       m ? h('span', { class: 'who-name' }, m.name || '名前なし') : h('span', { class: 'muted small' }, '番号なし')));
     if (audRole) {
-      parts.push(h('div', { class: 'prop' }, PLabel('役', 'オーディションで決まった役です。役の一覧・メンバー一覧で決めたとおりに出ます。'),
-        h('span', { class: 'who-name' }, roleText(m) || audRole.name)));
+      parts.push(h('div', { class: 'prop' }, PLabel('役', 'オーディションで決まった役です。ほかの役を選ぶと、その役で置いた人に変わります。'),
+        Select({ redraw: draw, value: audRole.id, onchange: (e) => { if (e.target.value !== audRole.id) setPersonRole(one, e.target.value); } },
+          h('option', { value: audRole.id }, audRole.name || audRole.label),
+          ix.roles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
+      parts.push(h('div', { class: 'prop' }, PLabel('役者', 'オーディションで決まった役者です。ここでは替えられません（替えるときはメンバー一覧で）。'),
+        h('span', { class: 'who-name' }, audActor ? `${audActor.no} ${audActor.name || '名前なし'}` : '未定')));
     } else if (ix.roles.length || one.rid) {
       parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。'),
         Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => setPersonRole(one, e.target.value) },
