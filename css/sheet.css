@@ -93,3 +93,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* 横に並べた写真 */
 .p-photo-row { display: flex; align-items: flex-start; gap: 2%; }
 .p-photo-row > .p-photo { flex: 0 0 auto; margin: 0; }
+
+/* 書き出しのページ：上の帯（戻る・題名・書き出す）を、スクロールしても上に出したままにする
+   （ページは #app の外の #print-pages に並ぶので、帯の sticky だけでは止まらない） */
+body.is-print #app { position: sticky; top: 0; z-index: 10; }

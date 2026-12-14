@@ -7,6 +7,7 @@ import { ask } from './dialog.js';
 import { buildPdf, deliverPdf } from './pdf.js';
 import { buildVectorPdf } from './pdfvec.js';
 import { buildDocx, deliverFile } from './docx.js';
+import { makeZip } from './zip.js';
 import { P, draftTitle, draftName, shortTrack, photoWidth } from './model.js';
 import { workIndex } from './cast.js';
 import { buildRows, highlightRanges } from './script.js';
@@ -22,13 +23,13 @@ export { loadPrint } from './showdata.js';
 function NoteBlock(t, b, idx) {
   const items = Object.entries(b.items || {}).map(([id, it]) => ({ id, ...it })).sort(byOrder);
   const u = blockUpdates(t.draft, b, t.diagrams);
-  return h('div', { key: b.id, class: 'p-block' },
+  return h('div', { key: b.id, class: 'p-block', 'data-b': b.id },
     b.cue ? CueTitle(b.cue, u && u.cue, b.cueEnd) : null,
     items.map((it) => {
-      if (it.kind === 'text') return h('div', { key: it.id, class: 'p-text' }, DotText(it.text, u ? (ln) => u.line(it.id, ln) : null, it.marks));
+      if (it.kind === 'text') return h('div', { key: it.id, class: 'p-text', 'data-u': b.id + ':' + it.id }, DotText(it.text, u ? (ln) => u.line(it.id, ln) : null, it.marks));
       if (it.kind === 'diagram') {
         const g = t.diagrams[it.refId];
-        return h('figure', { key: it.id, class: 'p-fig' },
+        return h('figure', { key: it.id, class: 'p-fig', 'data-u': b.id + ':' + it.id },
           it.caption ? h('figcaption', null, it.caption) : null,
           u && u.diagram(it.id, it.refId) ? h('div', { class: 'nline upd fixed-mark' }, DIAGRAM_FIXED) : null,
           g ? StageSVG(g.shapes, { cls: 'stage p-stage', idx, roleVis: g.roleVis || {} }) : null);
@@ -42,7 +43,7 @@ function NoteBlock(t, b, idx) {
         for (let j = k + 1; j < items.length && items[j].kind === 'image' && items[j].beside; j++) group.push(items[j]);
         const one = (x, inRow) => {
           const m2 = t.images[x.refId];
-          return h('figure', { key: x.id, class: 'p-fig p-photo size-' + (x.size || 'm'), style: inRow ? { width: photoWidth(x) + '%' } : null },
+          return h('figure', { key: x.id, 'data-u': b.id + ':' + x.id, class: 'p-fig p-photo size-' + (x.size || 'm'), style: inRow ? { width: photoWidth(x) + '%' } : null },
             x.caption ? h('figcaption', null, x.caption) : null,
             m2 ? h('img', { src: m2.data, alt: x.caption || '参考写真', style: { width: inRow ? '100%' : photoWidth(x) + '%' } }) : null);
         };
@@ -183,6 +184,19 @@ function pageCuts(table, cap1, cap) {
   return { pages, H };
 }
 
+// 元の表の行・説明・図に、何ページ目（トラックの中で0から）に入ったかの印（data-pg）を付ける。
+// Word・Googleドキュメントの書き出し（docx.js）が、同じところでページを分けて、ページごとに枠を閉じるのに使う
+function markPages(table, pages) {
+  const top = table.getBoundingClientRect().top;
+  const pageOf = (col, y) => {
+    for (let k = pages.length - 1; k >= 0; k--) if (y >= pages[k].start[col] - 0.5) return k;
+    return 0;
+  };
+  const mark = (e, col) => e.setAttribute('data-pg', pageOf(col, e.getBoundingClientRect().top - top));
+  table.querySelectorAll('.p-script .sline').forEach((e) => mark(e, 0));
+  table.querySelectorAll('.p-notes .p-block > .cue, .p-notes .p-fig, .p-notes .p-text > .nline').forEach((e) => mark(e, 1));
+}
+
 function el(tag, cls, kids) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -196,12 +210,15 @@ function buildPages() {
   root.textContent = '';
   const inner = (PAGE_H - PAD_T - PAD_B - TITLE_H - BOX_V) * MM - 4;
   let n = 0;
+  let si = -1;
   for (const sheet of document.querySelectorAll('.print-src .sheet')) {
+    si++;
     const title = sheet.getAttribute('data-title') || '';
     const info = sheet.querySelector('.info');
     const table = sheet.querySelector('.p-table');
     const infoH = info.getBoundingClientRect().height;
     const { pages, H } = pageCuts(table, inner - infoH, inner);
+    markPages(table, pages);
     pages.forEach((pgc, k) => {
       const hgt = Math.max(pgc.end[0], pgc.end[1]) - pgc.base;
       // 列ごとに、このページに入る範囲だけを見せる枠（はみ出しは隠す）
@@ -226,7 +243,9 @@ function buildPages() {
         k === 0 ? info.cloneNode(true) : null,
         el('div', 'p-box', [clip, el('div', 'p-div'), el('div', 'p-thick')]),
       ]);
-      root.appendChild(el('div', 'pg-wrap', [page]));
+      const wrap = el('div', 'pg-wrap', [page]);
+      wrap.setAttribute('data-sheet', si);
+      root.appendChild(wrap);
       n++;
     });
   }
@@ -293,16 +312,24 @@ async function exportFlow() {
   let last = 'pdf';
   try { last = localStorage.getItem('zukai.exportAs') || 'pdf'; } catch (e) { /* 使えない環境 */ }
   if (!formats.some(([k]) => k === last)) last = 'pdf';
+  // 話（トラックが2つ以上）のときは、1つのファイルにまとめるか、トラックごとに分けるかを選ぶ
+  const many = (S.d.print && S.d.print.targets.length > 1);
+  let lastSplit = 'one';
+  try { lastSplit = localStorage.getItem('zukai.exportSplit') === 'each' ? 'each' : 'one'; } catch (e) { /* 使えない環境 */ }
   const r = await ask({
     title: '書き出す', ok: '書き出す',
     fields: [
       { key: 'as', label: '形式', type: 'select', value: last, options: formats, hint: mode === 'local' ? '' : 'ドライブに保存すると、次からは同じファイルを新しくできます（共有したリンクのまま、最新になります）。' },
+      many ? { key: 'split', label: 'まとめ方', type: 'select', value: lastSplit,
+        options: [['one', '1つのファイルにまとめる（結合版）'], ['each', 'トラックごとに別々のファイル']],
+        hint: '別々にすると、端末に保存するときは1つの zip にまとめてダウンロードします。ドライブでは、トラックごとのファイルを同じフォルダに作ります。' } : null,
       { key: 'name', label: 'ファイル名', value: def, required: true },
-    ],
+    ].filter(Boolean),
   });
   if (!r) return 'cancel';
-  try { localStorage.setItem('zukai.exportAs', r.as); } catch (e) { /* 使えない環境 */ }
-  const fileName = String(r.name).replace(/\.(pdf|docx)$/i, '').trim() || def;
+  try { localStorage.setItem('zukai.exportAs', r.as); if (many) localStorage.setItem('zukai.exportSplit', r.split); } catch (e) { /* 使えない環境 */ }
+  const fileName = String(r.name).replace(/\.(pdf|docx|zip)$/i, '').trim() || def;
+  if (many && r.split === 'each') return saveEach(fileName, r.as);
   if (r.as === 'pdf' || r.as === 'pdf-drive') return savePdf(fileName, r.as === 'pdf-drive');
   return saveDoc(fileName, r.as === 'gdoc');
 }
@@ -366,6 +393,94 @@ async function savePdf(fileName, toDrive) {
     rerender();
     toast('PDFを作れませんでした: ' + (e.message || e), 'error', 8000);
   }
+}
+
+// 話をトラックごとに別々のファイルで書き出す。端末へは zip 1つ、ドライブへはトラックごとのファイル
+async function saveEach(fileName, as) {
+  const data = S.d.print;
+  const drive = as === 'pdf-drive' || as === 'gdoc';
+  const isPdf = as === 'pdf' || as === 'pdf-drive';
+  const safe = (n) => String(n).replace(/[\\/:*?"<>|]/g, '_');
+  const parts = data.targets.map((t, i) => ({ i, name: draftTitle(data.work, t.ep, t.track, t.draft), key: `${data.w}_d_${t.draft.id}` + (as === 'gdoc' ? '_gdoc' : '') }));
+  if (isPdf) for (let i = 0; i < 150 && !document.querySelector('#print-pages .pg'); i++) await new Promise((res) => setTimeout(res, 100));
+  let dest = null;
+  if (drive) { dest = await driveDestEach(as, parts); if (!dest) return; }
+  const made = [];
+  pdf.state = 'busy';
+  try {
+    for (const [k, part] of parts.entries()) {
+      pdf.msg = `${k + 1}／${parts.length} トラック目を作っています…（${part.name}）`;
+      rerender();
+      let blob;
+      if (isPdf) {
+        const pages = [...document.querySelectorAll(`#print-pages .pg-wrap[data-sheet="${part.i}"] .pg`)];
+        if (!pages.length) continue;
+        try { blob = await buildVectorPdf(pages, () => {}); } catch (e) { console.error(e); blob = await buildPdf(pages, () => {}); }
+      } else {
+        blob = await buildDocx({ ...data, targets: [data.targets[part.i]] }, () => part.i);
+      }
+      if (drive) {
+        pdf.msg = `${k + 1}／${parts.length} トラック目をドライブに保存しています…`;
+        rerender();
+        const target = as === 'gdoc' ? 'application/vnd.google-apps.document' : 'application/pdf';
+        const name = as === 'gdoc' ? part.name : part.name + '.pdf';
+        const fileId = dest.prev[part.key];
+        let f;
+        try { f = await uploadPdf(dest.token, { blob, name, key: part.key, fileId, folderId: fileId ? undefined : dest.folderId, target }); } catch (e) {
+          if (!fileId || !dest.folderId) throw e;
+          f = await uploadPdf(dest.token, { blob, name, key: part.key, folderId: dest.folderId, target });
+        }
+        made.push(f);
+      } else {
+        made.push({ name: safe(part.name) + (isPdf ? '.pdf' : '.docx'), data: new Uint8Array(await blob.arrayBuffer()) });
+      }
+    }
+  } catch (e) {
+    pdf.state = 'idle'; rerender();
+    toast('書き出せませんでした: ' + (e.message || e), 'error', 9000);
+    return;
+  }
+  pdf.state = 'idle'; rerender();
+  if (!drive) { await deliverFile(makeZip(made), safe(fileName) + '.zip'); return; }
+  const r = await ask({
+    title: as === 'gdoc' ? 'Googleドキュメントを作りました' : 'Googleドライブに保存しました',
+    message: `トラックごとに ${made.length} 個のファイルを${dest.folderName ? `「${dest.folderName}」に` : ''}保存しました。`,
+    detail: 'だれが見られるかは、ドライブのフォルダの共有設定のとおりです。',
+    ok: '1つ目を開く', cancel: '閉じる', fields: [],
+  });
+  if (r && made[0]) window.open(made[0].webViewLink, '_blank', 'noopener');
+}
+
+// トラックごとに保存するときの保存先。前に保存したファイルがあれば、新しくするか聞く
+async function driveDestEach(as, parts) {
+  let token;
+  try { token = await auth.driveToken(false); } catch (e) {
+    toast('Googleドライブの許可をもらえませんでした: ' + (e.message || e), 'error', 8000);
+    return null;
+  }
+  const prev = {};
+  for (const p of parts) { try { const f = await findSavedPdf(token, p.key); if (f) prev[p.key] = f.id; } catch (e) { console.warn(e); } }
+  const nPrev = Object.keys(prev).length;
+  if (nPrev) {
+    const r = await ask({
+      title: 'Googleドライブに保存',
+      message: `${parts.length} トラックのうち ${nPrev} トラックは、前に保存したファイルがあります。`,
+      fields: [{ key: 'how', label: '保存のしかた', type: 'select', value: 'update',
+        options: [['update', '前のファイルを新しくする（リンクはそのまま。ないトラックはフォルダを選んで作る）'], ['new', 'フォルダを選んで、すべて別のファイルとして保存する']] }],
+      ok: '次へ',
+    });
+    if (!r) return null;
+    if (r.how === 'new') for (const k of Object.keys(prev)) delete prev[k];
+  }
+  let folder = null;
+  if (Object.keys(prev).length < parts.length) {
+    try { folder = await pickFolder(token, as === 'gdoc' ? 'ドキュメントを作るフォルダを選んでください' : undefined); } catch (e) {
+      toast(e.message || String(e), 'error', 8000);
+      return null;
+    }
+    if (!folder) return null;
+  }
+  return { token, prev, folderId: folder && folder.id, folderName: folder && folder.name };
 }
 
 const pdfKey = () => { const p = S.d.print || {}; return `${p.w}_${p.kind}_${p.id}`; };

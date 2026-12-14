@@ -1300,8 +1300,7 @@ function docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }
       ...siblings.map((x, i) => ({ label: `${draftName(x)}${i === 0 ? '（最新）' : ''}を開く`, checked: x.id === d, onclick: () => go(`#/w/${w}/d/${x.id}`) })),
       '-',
       { label: '閲覧モード', disabled: empty, onclick: () => go(`#/w/${w}/show/d/${d}`) },
-      { label: '書き出す（PDF・Googleドキュメント・Word）', disabled: empty, onclick: () => go(`#/w/${w}/print/d/${d}?export`) },
-      { label: '書き出しの表示を見る', disabled: empty, onclick: () => go(`#/w/${w}/print/d/${d}`) },
+      { label: 'PDFで見る・書き出す（PDF・Googleドキュメント・Word）', disabled: empty, onclick: () => go(`#/w/${w}/print/d/${d}`) },
       { label: 'Googleドキュメントのコメントを取り込む', disabled: empty || mode === 'local', onclick: () => importCommentsFlow(w, draft) },
       '-',
       ...(() => { const nb = neighborDrafts(d); return [
@@ -1364,7 +1363,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/') { e.preventDefault(); showDocShortcuts(); return; }
   const k = e.key.toLowerCase();
   if (k === 's' && !e.shiftKey) { e.preventDefault(); flushAll(); toast('変更はすべて自動で保存されています'); return; }
-  if (k === 'p' && !e.shiftKey) { e.preventDefault(); flushAll(); go(`#/w/${S.route.params.w}/print/d/${S.route.params.d}?export`); return; }
+  if (k === 'p' && !e.shiftKey) { e.preventDefault(); flushAll(); go(`#/w/${S.route.params.w}/print/d/${S.route.params.d}`); return; }
   // 太字（Googleドキュメントと同じ Ctrl+B）
   const el = document.activeElement;
   if (e.key.toLowerCase() === 'b' && !e.shiftKey && el && el.classList && el.classList.contains('rich')) { e.preventDefault(); applyToSelection(el, 'b', 1); }

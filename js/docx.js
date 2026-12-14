@@ -143,26 +143,46 @@ function castTable(cast) {
 
 const HEX = (v) => (TEXT_COLORS[v] || '').replace('#', '').toUpperCase() || undefined; // gray はキャラ名と同じ D9D9D9
 const HEXBG = (v) => (BG_COLORS[v] || '').replace('#', '').toUpperCase() || undefined;
-function scriptParas(text, lines, hls, marks) {
-  return lines.map((l) => {
+// 書き出しのページの印（print.js の markPages が付けた data-pg）を読む。印がなければ null（ページで分けない）
+function pageLookup(sheet) {
+  if (!sheet || !sheet.querySelector('[data-pg]')) return null;
+  const q = (v) => (window.CSS && CSS.escape ? CSS.escape(String(v)) : String(v));
+  const pg = (e) => (e && e.hasAttribute('data-pg') ? +e.getAttribute('data-pg') : undefined);
+  return {
+    line: (start) => pg(sheet.querySelector(`.p-script .sline[data-ls="${q(start)}"]`)),
+    cue: (bid) => pg(sheet.querySelector(`.p-block[data-b="${q(bid)}"] > .cue`)),
+    unit: (bid, id) => pg(sheet.querySelector(`[data-u="${q(bid + ':' + id)}"]`)),
+    nline: (bid, id, j) => { const t = sheet.querySelector(`.p-text[data-u="${q(bid + ':' + id)}"]`); return t ? pg(t.children[j]) : undefined; },
+  };
+}
+
+function scriptParas(text, lines, hls, marks, P) {
+  return lines.map((l) => ({ x: scriptPara(text, l, hls, marks), pg: P ? P.line(l.start) : undefined }));
+}
+function scriptPara(text, l, hls, marks) {
+  {
     if (l.blank) return emptyPara(20);
     const runs = lineSegments(text, l, hls, marks).map((sg) => run(sg.text, {
       size: 20, color: sg.c ? HEX(sg.c) : sg.label ? 'D9D9D9' : undefined, bold: sg.hl || !!sg.b, shade: sg.bg ? HEXBG(sg.bg) : sg.hl ? 'C4C4C4' : undefined,
     })).join('');
     return para(runs, { indent: l.indent ? 3.5 : 0, keep: true });
-  }).join('');
+  }
 }
 
-async function notesParas(t, row, idx, ids) {
+// 図解の列の段落。{ x: 段落の XML, pg: 何ページ目か（分からなければ undefined） } の並び
+async function notesParas(t, row, idx, ids, P) {
   const out = [];
+  let pg;
+  const push = (x) => out.push({ x, pg });
   const NOTE = { size: 21, color: '000000' };
   row.blocks.forEach(({ b }, bi) => { b._bi = bi; });
   const BLUE_NOTE = { ...NOTE, color: '0000FF' };
   for (const { b } of row.blocks) {
     const u = blockUpdates(t.draft, b, t.diagrams);
-    if (b._bi > 0) out.push(emptyPara(21));
-    if (b.cue) out.push(para(run('《', NOTE) + run(b.cue, { size: 21, bold: true, shade: 'C4C4C4', color: u && u.cue ? '0000FF' : undefined }) + run('》', NOTE)
-      + (b.cueEnd ? run('～《', NOTE) + run(b.cueEnd, { size: 21, bold: true, shade: 'C4C4C4' }) + run('》', NOTE) : '')));
+    pg = undefined; // ブロックのあいだの空き行は、次の段落と同じページ
+    if (b._bi > 0) push(emptyPara(21));
+    if (b.cue) { pg = P ? P.cue(b.id) : undefined; push(para(run('《', NOTE) + run(b.cue, { size: 21, bold: true, shade: 'C4C4C4', color: u && u.cue ? '0000FF' : undefined }) + run('》', NOTE)
+      + (b.cueEnd ? run('～《', NOTE) + run(b.cueEnd, { size: 21, bold: true, shade: 'C4C4C4' }) + run('》', NOTE) : ''))); }
     const items = Object.entries(b.items || {}).map(([id, it]) => ({ id, ...it })).sort(byOrder);
     for (const [k, it] of items.entries()) {
       it._prevImg = k > 0 && items[k - 1].kind === 'image';
@@ -171,27 +191,30 @@ async function notesParas(t, row, idx, ids) {
         const src = String(it.text || '');
         const at = attrsOf(src, it.marks);
         let pos = 0;
-        for (const ln of lines) {
+        for (const [j, ln] of lines.entries()) {
           const st = pos; pos += ln.length + 1;
-          if (!ln.trim()) { out.push(emptyPara(21)); continue; }
+          if (P) pg = P.nline(b.id, it.id, j);
+          if (!ln.trim()) { push(emptyPara(21)); continue; }
           const base = u && u.line(it.id, ln) ? BLUE_NOTE : NOTE;
-          out.push(para(runsOf(st, st + ln.length, at).map((r) => run(src.slice(r.s, r.e), { ...base, color: r.c ? HEX(r.c) : base.color, shade: r.bg ? HEXBG(r.bg) : undefined, bold: !!r.b })).join(''), { line: 276 }));
+          push(para(runsOf(st, st + ln.length, at).map((r) => run(src.slice(r.s, r.e), { ...base, color: r.c ? HEX(r.c) : base.color, shade: r.bg ? HEXBG(r.bg) : undefined, bold: !!r.b })).join(''), { line: 276 }));
         }
       } else if (it.kind === 'diagram') {
         const g = t.diagrams[it.refId];
-        if (it.caption) out.push(para(run(it.caption, NOTE)));
-        if (u && u.diagram(it.id, it.refId)) out.push(para(run(DIAGRAM_FIXED, BLUE_NOTE)));
+        if (P) pg = P.unit(b.id, it.id);
+        if (it.caption) push(para(run(it.caption, NOTE)));
+        if (u && u.diagram(it.id, it.refId)) push(para(run(DIAGRAM_FIXED, BLUE_NOTE)));
         if (g) {
           const png = await stagePng(g, idx);
           if (png) {
             const m = addMedia(png, 'png');
             const wmm = NOTES_W - CELL_PAD * 2;
-            out.push(para(imageXml(m, wmm, wmm * 0.47, ++ids.n)));
+            push(para(imageXml(m, wmm, wmm * 0.47, ++ids.n)));
           }
         }
       } else if (it.kind === 'image') {
         const im = t.images[it.refId];
-        if (it.caption) out.push(para(run(it.caption, NOTE)));
+        if (P && !(it.beside && it._prevImg)) pg = P.unit(b.id, it.id);
+        if (it.caption) push(para(run(it.caption, NOTE)));
         const d = im && dataUrlBytes(im.data);
         if (d) {
           const m = addMedia(d.bytes, d.ext);
@@ -200,16 +223,16 @@ async function notesParas(t, row, idx, ids) {
           const xml = imageXml(m, wmm, wmm * (ih / iw || 0.75), ++ids.n);
           // 横に並べた写真は、前の写真と同じ段落に続けて置く（Word でも横に並ぶ）
           const last = out[out.length - 1];
-          if (it.beside && it._prevImg && last && last.endsWith('</w:p>') && last.includes('<w:drawing>')) out[out.length - 1] = last.replace(/<\/w:p>$/, xml + '</w:p>');
-          else out.push(para(xml));
+          if (it.beside && it._prevImg && last && last.x.endsWith('</w:p>') && last.x.includes('<w:drawing>')) last.x = last.x.replace(/<\/w:p>$/, xml + '</w:p>');
+          else push(para(xml));
         }
       }
     }
   }
-  return out.join('');
+  return out;
 }
 
-async function sheetXml(data, t, idx, ids) {
+async function sheetXml(data, t, idx, ids, P) {
   const text = t.draft.script || '';
   const rows = buildRows(text, t.blocks, t.draft.spkFix);
   const hls = highlightRanges(text, t.blocks);
@@ -221,23 +244,41 @@ async function sheetXml(data, t, idx, ids) {
   parts.push(emptyPara(10));
   parts.push(para(run('《》タイミング　●動き　☆意味　＊ポイント', { size: 20, bold: true, shade: 'CFCFCF' })));
   const S1 = 15, N1 = 6; // 線の太さ（テーマ活動の友の列は太く、図解の列は細く）
-  const trs = [];
   const list = text || (t.blocks || []).length ? rows : [{ lines: [], blocks: [] }];
-  for (let k = 0; k < list.length; k++) {
-    const row = list[k];
-    const first = k === 0, last = k === list.length - 1;
-    const sc = text ? scriptParas(text, row.lines, hls, t.draft.scriptMarks || []) : para(run('（テマ友なし）', { size: 20 }));
-    const nc = await notesParas(t, row, idx, ids);
-    const vpadTop = first ? 2 : 0;
-    trs.push('<w:tr>'
-      + cell(SCRIPT_W, sc, { top: first ? B(S1) : B(0), bottom: last ? B(S1) : B(0), left: B(S1), right: B(S1) }, { vpad: 0 })
-      + cell(NOTES_W, nc, { top: first ? B(N1, '444444') : B(0), bottom: last ? B(N1, '444444') : B(0), left: B(0), right: B(N1, '444444') }, { vpad: 0 })
-      + '</w:tr>');
-    if (first && vpadTop) { /* 先頭の余白は段落の前の空きで代用しない（ドキュメントと同じく詰める） */ }
+  const cols = [];
+  for (const row of list) {
+    const sc = text ? scriptParas(text, row.lines, hls, t.draft.scriptMarks || [], P) : [{ x: para(run('（テマ友なし）', { size: 20 })), pg: 0 }];
+    cols.push([sc, await notesParas(t, row, idx, ids, P)]);
   }
-  parts.push(table([SCRIPT_W, NOTES_W], trs));
+  const tr = (sc, nc, first, last) => '<w:tr>'
+    + cell(SCRIPT_W, sc.map((u) => u.x).join(''), { top: first ? B(S1) : B(0), bottom: last ? B(S1) : B(0), left: B(S1), right: B(S1) }, { vpad: 0 })
+    + cell(NOTES_W, nc.map((u) => u.x).join(''), { top: first ? B(N1, '444444') : B(0), bottom: last ? B(N1, '444444') : B(0), left: B(0), right: B(N1, '444444') }, { vpad: 0 })
+    + '</w:tr>';
+  if (!P) {
+    // ページの印がないとき：1つの表（ページをまたぐところでは枠が閉じない）
+    parts.push(table([SCRIPT_W, NOTES_W], cols.map(([sc, nc], k) => tr(sc, nc, k === 0, k === cols.length - 1))));
+    return parts.join('');
+  }
+  // PDFと同じところでページを分け、ページごとに表を閉じる（Googleドキュメントでもページの上下に線が出る）
+  for (const c of [0, 1]) {
+    const units = cols.flatMap((r) => r[c]);
+    let next; // 分からない段落（空き行・図の題）は次の段落と同じページ
+    for (let k = units.length - 1; k >= 0; k--) { if (units[k].pg === undefined) units[k].pg = next; else next = units[k].pg; }
+    let prev = 0;
+    for (const u of units) { if (u.pg === undefined) u.pg = prev; else u.pg = Math.max(prev, u.pg); prev = u.pg; }
+  }
+  const nPages = 1 + Math.max(0, ...cols.flatMap((r) => [...r[0], ...r[1]].map((u) => u.pg)));
+  for (let p = 0; p < nPages; p++) {
+    const rowsP = cols.map(([sc, nc]) => [sc.filter((u) => u.pg === p), nc.filter((u) => u.pg === p)]).filter(([a, b]) => a.length || b.length);
+    if (!rowsP.length) continue;
+    if (p > 0) parts.push(PAGE_BREAK);
+    parts.push(table([SCRIPT_W, NOTES_W], rowsP.map(([sc, nc], k) => tr(sc, nc, k === 0, k === rowsP.length - 1))));
+  }
   return parts.join('');
 }
+
+// 改ページ（高さがほとんどない段落）
+const PAGE_BREAK = '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="2"/></w:rPr><w:br w:type="page"/></w:r></w:p>';
 
 function sectPr(hid) {
   return `<w:sectPr><w:headerReference w:type="default" r:id="${hid}"/>`
@@ -249,8 +290,10 @@ const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/mai
   + 'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
   + 'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
 
-export async function buildDocx(data) {
+// sheetIdx：targets の i 番目が、書き出しのページの何番目のトラック（.print-src .sheet）か。ページの印を読むのに使う
+export async function buildDocx(data, sheetIdx = (i) => i) {
   media = [];
+  const sheets = typeof document !== 'undefined' ? [...document.querySelectorAll('.print-src .sheet')] : [];
   const ids = { n: 0 };
   const idx = workIndex(data.work);
   const headers = [];
@@ -259,7 +302,7 @@ export async function buildDocx(data) {
     const t = data.targets[i];
     const title = draftTitle(data.work, t.ep, t.track, t.draft);
     headers.push(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${NS}>${para(run(title, { size: 20 }))}</w:hdr>`);
-    let body = await sheetXml(data, t, idx, ids);
+    let body = await sheetXml(data, t, idx, ids, pageLookup(sheets[sheetIdx(i)]));
     // 話をまとめて書き出すときは、トラックごとに区切る（各トラックの上にそのタイトル）
     if (i < data.targets.length - 1) body += `<w:p><w:pPr>${sectPr('rIdH' + (i + 1))}</w:pPr></w:p>`;
     bodies.push(body);

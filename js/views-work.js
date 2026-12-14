@@ -149,7 +149,7 @@ export function WorkView() {
           h('h2', null, ep.title),
           h('div', { class: 'actions' },
             ts.length ? h('a', { class: 'btn small', href: `#/w/${w}/show/e/${ep.id}` }, 'この話の閲覧モード') : null,
-            ts.length ? h('a', { class: 'btn small', href: `#/w/${w}/print/e/${ep.id}?export` }, 'この話を書き出す') : null,
+            ts.length ? h('a', { class: 'btn small', href: `#/w/${w}/print/e/${ep.id}`, title: 'この話のトラックをすべてPDFの形で見ます。そこから書き出せます' }, 'この話のPDF') : null,
             edit ? h('button', {
               class: 'btn small primary', onclick: async () => {
                 const t = await askName('トラックを追加', 'トラックの名前', `トラック${ts.length + 1}`, '追加');
@@ -195,7 +195,7 @@ export function WorkView() {
                 onNew: () => newDraftFlow(w, latest, ds),
               }) : null,
               latest ? h('a', { class: 'btn small' + (empty ? ' is-off' : ''), href: empty ? null : `#/w/${w}/show/d/${latest.id}`, 'aria-disabled': empty ? 'true' : null, title: empty ? 'まだ中身がありません' : '図を大きく、1枚ずつ見ます' }, '閲覧モード') : null,
-              latest ? h('a', { class: 'btn small' + (empty ? ' is-off' : ''), href: empty ? null : `#/w/${w}/print/d/${latest.id}?export`, 'aria-disabled': empty ? 'true' : null, title: empty ? 'まだ中身がありません' : 'PDF・Googleドキュメント・Wordで書き出します' }, '書き出す') : null,
+              latest ? h('a', { class: 'btn small' + (empty ? ' is-off' : ''), href: empty ? null : `#/w/${w}/print/d/${latest.id}`, 'aria-disabled': empty ? 'true' : null, title: empty ? 'まだ中身がありません' : 'PDFの形で見ます。そこから PDF・Googleドキュメント・Word を選んで書き出せます' }, 'PDF') : null,
               !edit ? null : Menu([
                 { label: '名前を変える', fn: async () => { const n = await askName('トラックの名前を変える', 'トラックの名前', t.title); if (n) db.update(P.doc(w, 'tracks', t.id), { title: n }); } },
                 k > 0 ? { label: '上へ移動', fn: () => swapOrder(w, 'tracks', ts, k, -1) } : null,
