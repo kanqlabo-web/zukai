@@ -586,13 +586,14 @@ function startItemDrag(e, w, b, items, i) {
       return;
     }
     mark.remove();
-    // 動かしている項目の真ん中が、ほかの項目の真ん中を越えたら入れ替える
-    const mid = rects[i].top + rects[i].height / 2 + dy;
+    // 動かしている向きの端（下へなら下の端、上へなら上の端）が、ほかの項目の真ん中を越えたら入れ替える
+    // （写真のように背の高いものでも、少し動かすだけで短い文章の向こうへ行けるように）
+    const lo = rects[i].bottom + dy, hi = rects[i].top + dy;
     to = i;
     for (let k = 0; k < els.length; k++) {
       const c = rects[k].top + rects[k].height / 2;
-      if (k > i && mid > c) to = k;
-      if (k < i && mid < c && to === i) to = k;
+      if (k > i && dy > 0 && lo > c) to = k;
+      if (k < i && dy < 0 && hi < c && to === i) to = k;
     }
     els.forEach((x, k) => {
       if (k === i) return;
@@ -1003,6 +1004,8 @@ function ItemView(w, d, b, it, i, items, rows) {
         oninput: (e) => { e.target.classList.toggle('is-empty', !e.target.value); saveLater(blockPath(w, b), { [`items.${it.id}.caption`]: e.target.value }); touch(w, d); },
       }),
       h('div', { class: 'photo-box' + (sel && canDiagram ? ' has-conv' : ''), style: { width: inRow ? '100%' : pw + '%' } },
+        // 並べ替えのつまみは、場所を取らないよう写真の左上に重ねる
+        grip ? h('span', { class: 'photo-grip' }, grip) : null,
         // 図解っぽい写真は、写真の右上に「図解にする」
         sel && canDiagram ? h('button', { class: 'photo-conv', type: 'button', title: 'この写真を下絵にした図解を作り、写真は消します', onmousedown: (e) => e.preventDefault(), onclick: () => photoToDiagram(w, d, b, it, im) }, icon('stage', 16), '図解にする') : null,
         im ? h('img', { class: 'photo', src: im.data, alt: it.caption || '参考写真', onpointerdown: (e) => selectItem(it, e.target), draggable: 'false' }) : h('div', { class: 'muted small pad' }, '読み込み中…'),
@@ -1013,7 +1016,7 @@ function ItemView(w, d, b, it, i, items, rows) {
           onkeydown: (e) => { const k = { ArrowLeft: -5, ArrowRight: 5, ArrowDown: -5, ArrowUp: 5 }[e.key]; if (k) { e.preventDefault(); setPhotoWidth(w, d, b, it, pw + k); } },
         }),
         h('span', { class: 'photo-pct' }, pw + '%')),
-      h('div', { class: 'item-tools' }, grip, toolbar));
+      toolbar ? h('div', { class: 'item-tools' }, toolbar) : null);
   }
   return null;
 }

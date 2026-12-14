@@ -408,7 +408,10 @@
 .clash-dot.scene { background: #d97706; }
 
 /* 写真を選んだときだけ、写真のすぐ下に出る小さなツールバー（Googleドキュメントの画像と同じ使い方） */
-.item.image .item-tools { min-height: 36px; }
+.photo-grip { position: absolute; left: 6px; top: 6px; z-index: 2; display: none; }
+.photo-grip .item-grip { min-width: 28px; min-height: 28px; background: rgba(255, 255, 255, .92); box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+.block.active .item.image:hover .photo-grip, .item.image.selected .photo-grip { display: block; }
+@media (pointer: coarse) { .block.active .item.image .photo-grip { display: block; } }
 .img-toolbar { display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .img-toolbar .tb-btn { width: 32px; height: 32px; border-radius: 6px; }
 .img-toolbar .tb-btn.on { background: var(--accent-soft); color: var(--accent); }
