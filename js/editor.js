@@ -1934,7 +1934,9 @@ function SelPanel() {
     const pr = personRole(one, ix);
     // オーディション役の人（メンバーで置いて、役はほぼ確定）：役は見せるだけ。この図の役・書き添えは出さない
     // オーディション役の人（メンバーで置いて、役はほぼ確定）：役で置いた人と同じ欄で、役者は見せるだけ
-    const audRole = pr ? (pr.role.aud ? pr.role : null) : m ? rolesOf(m).map((r) => roleLink(r, ix.allRoles)).find((r) => r && r.aud) : null;
+    // 黒い円のない人（メンバー・番号なし）は立ち位置だけなので、番号と名前だけ（役・役者の欄は出さない）
+    const asRole = !!pr || !!one.ring;
+    const audRole = pr ? (pr.role.aud ? pr.role : null) : m && asRole ? rolesOf(m).map((r) => roleLink(r, ix.allRoles)).find((r) => r && r.aud) : null;
     const audActor = audRole ? (pr ? pr.c : m) : null;
     // だれか：番号と名前・役を1行で
     parts.push(Sec('だれ'));
@@ -1952,7 +1954,7 @@ function SelPanel() {
           ix.allRoles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
       parts.push(h('div', { class: 'prop' }, PLabel('役者', 'オーディションで決まった役者です。ここでは替えられません（替えるときはメンバー一覧で）。'),
         h('span', { class: 'who-name' }, audActor ? `${audActor.no} ${audActor.name || '名前なし'}` : '未定')));
-    } else if (ix.allRoles.length || one.rid) {
+    } else if (asRole && (ix.allRoles.length || one.rid)) {
       parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。オーディション役を選ぶと、その役者で置きます。'),
         Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => choosePersonRole(one, e.target.value) },
           h('option', { value: '' }, m && !pr ? '役なし・別の役' : '（役で置かない）'),
