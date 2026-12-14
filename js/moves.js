@@ -17,6 +17,9 @@ import { P } from './model.js';
 import { W, H, stageFrame, sortShapes, shapeNode, layoutLabels } from './stage.js';
 import { workIndex, personCast, personNo, personRole, roleShort } from './cast.js';
 import { betaOn } from './beta.js';
+import { PHONE } from './device.js';
+// 自分目線は、ベータ版をオンにした端末と、スマホ版（いつも）で使える
+const selfOn = () => betaOn() || PHONE;
 
 export const movesOf = () => (S.d.moves || []).filter((m) => m && m.state === 'open');
 const byTs = (a, b) => (b.ts || 0) - (a.ts || 0);
@@ -106,7 +109,7 @@ export function ShowFigure(data, t, s, ix, prevShapes = null) {
     under.push(h('circle', { key: 'me-' + id, cx: p.x, cy: p.y, r: (p.r || 20) + 9, class: 'mv-me' }));
   }
   // 自分目線（ベータ版）：前の図での自分の位置から、今の位置までを点線で
-  const focus = betaOn() && me && !editing && myShapeIds(shapes, ix, me).length ? me : '';
+  const focus = selfOn() && me && !editing && myShapeIds(shapes, ix, me).length ? me : '';
   if (focus && prevShapes) {
     const [from] = myShapeIds(prevShapes, ix, me).map((id) => prevShapes[id]);
     const [to] = myShapeIds(shapes, ix, me).map((id) => shapes[id]);
@@ -155,9 +158,14 @@ export function ShowFigure(data, t, s, ix, prevShapes = null) {
 }
 
 // 自分目線（ベータ版）：閲覧モードの上で「自分」を選ぶ
-export function ShowMeSelect(data) {
-  if (!betaOn()) return null;
+export function ShowMeSelect(data, short = false) {
+  if (!selfOn()) return null;
   const me = meOf(data.w);
+  if (short) {
+    return Select({ class: 'show-me ph-me', title: '自分を選ぶと、自分以外を薄くして、前の図からの自分の動きを点線で出します', 'aria-label': '自分目線', value: me, onchange: (e) => { setMe(data.w, e.target.value); rerender(); } },
+      h('option', { value: '' }, '自分を選ぶ'),
+      workIndex(data.work).list.filter((c) => c.id && !c.tag).map((c) => h('option', { key: c.id, value: c.id }, `${c.no} ${c.name}`)));
+  }
   return Select({ class: 'show-me', title: '自分を選ぶと、自分以外を薄くして、前の図からの自分の動きを点線で出します', value: me, onchange: (e) => { setMe(data.w, e.target.value); rerender(); } },
     h('option', { value: '' }, '自分目線：なし'),
     workIndex(data.work).list.filter((c) => c.id && !c.tag).map((c) => h('option', { key: c.id, value: c.id }, `自分目線：${c.no} ${c.name}`)));
@@ -165,7 +173,7 @@ export function ShowMeSelect(data) {
 // 自分目線のときの、説明欄のいちばん上の一言
 export function MeNote(data, t, s, ix, prevShapes) {
   const me = meOf(data.w);
-  if (!betaOn() || !me) return null;
+  if (!selfOn() || !me) return null;
   const g = s.fig && t.diagrams[s.fig.refId];
   const c = ix.byId[me];
   if (!g || !c) return null;

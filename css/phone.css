@@ -62,3 +62,7 @@
   /* 下を空けて、最後の方のタイミングでも行を欄のいちばん上まで送れるように（padding だと欄が縮まず解説の欄を押しつぶすので、中に空きを置く） */
   .show.is-phone .show-script::after { content: ''; display: block; height: 70vh; }
 }
+
+/* 下の帯の「自分」（自分目線） */
+.ph-bar .ph-me { flex: 1.2; min-width: 0; min-height: 44px; border-radius: 10px; font-weight: 700; color: var(--accent); }
+.ph-bar .ph-me .sel-label { overflow: hidden; text-overflow: ellipsis; }

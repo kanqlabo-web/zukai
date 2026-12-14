@@ -8,6 +8,7 @@ import { P, createImage } from './model.js';
 import { canEdit } from './access.js';
 import { icon } from './icons.js';
 import { PHONE } from './device.js';
+import { ShowMeSelect } from './moves.js';
 
 const U = { open: false, key: null, text: '', reply: {}, busy: false };
 const me = () => ({ name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' });
@@ -33,6 +34,7 @@ export function PhoneShowBar(data, t, s, nextOff) {
   const n = commentsAt(t, s, nextOff).length;
   const edit = canEdit(data.work);
   return h('div', { class: 'ph-bar' },
+    ShowMeSelect(data, true),
     h('button', { class: 'ph-act', type: 'button', onclick: () => { U.open = true; rerender(); } },
       icon('comment', 20), h('span', null, 'コメント'), n ? h('span', { class: 'ph-badge' }, String(n)) : null),
     edit ? h('button', { class: 'ph-act', type: 'button', disabled: U.busy, onclick: () => addPhoto(data, t, s) },

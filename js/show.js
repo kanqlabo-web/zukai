@@ -185,7 +185,7 @@ export function ShowView() {
         class: 'show-side', title: '説明とテーマ活動の友の位置', value: side,
         onchange: (e) => { V.side = e.target.value === 'auto' ? null : e.target.value; try { localStorage.setItem('zukai.showSide', V.side || ''); } catch (er) { /* noop */ } V.scrolled = -1; rerender(); },
       }, h('option', { value: 'auto' }, '説明の位置：自動'), h('option', { value: 'right' }, '説明の位置：右'), h('option', { value: 'bottom' }, '説明の位置：下')),
-      ShowMeSelect(data),
+      PHONE ? null : ShowMeSelect(data),
       ShowMoveButton(data, t, s),
       s.fig && canEdit(data.work) && !PHONE ? h('button', { class: 'btn', title: 'この図を編集する', onclick: () => openEditorAfter(data.w, t.draft.id, s.fig.refId) }, icon('pencil', 16), '図を編集') : null,
       PHONE ? null : h('button', { class: 'btn', title: '全画面（F）', onclick: toggleFull }, '全画面')),
@@ -261,7 +261,7 @@ document.addEventListener('keydown', (e) => {
 let tx = null, ty = null;
 document.addEventListener('touchstart', (e) => {
   // スマホ版は画面のどこでも（コメントの欄・拡大した写真・入力欄の上は除く）。パソコン版は図の上だけ
-  const ok = PHONE ? !e.target.closest('.ph-sheet-back, .show-zoom, .ph-bar, input, textarea') : e.target.closest('.show-fig');
+  const ok = PHONE ? !e.target.closest('.ph-sheet-back, .show-zoom, .ph-bar, .menu-layer, input, textarea') : e.target.closest('.show-fig');
   if (S.route.name !== 'show' || !ok || moveEditing()) { tx = null; return; }
   tx = e.touches[0].clientX; ty = e.touches[0].clientY;
 }, { passive: true });
