@@ -2156,6 +2156,17 @@ function CountChip(shapes, ix) {
   }, `人が${persons.length - members}人多い（${persons.length}／${members}）`);
 }
 
+// メンバーのうち、図にいない人のお知らせ（人が多いときと同じ控えめな形。図が空のときは出さない）
+function MissChip(shapes, ix) {
+  if (!Object.values(shapes).some((s) => s && s.t === 'person')) return null;
+  const placed = placedCids(shapes, ix);
+  const miss = onStage(ix).filter((c) => !placed.has(c.id));
+  if (!miss.length) return null;
+  const name = (c) => `${c.no} ${c.name || '名前なし'}`;
+  const shown = miss.slice(0, 3).map(name).join('、') + (miss.length > 3 ? ` ほか${miss.length - 3}人` : '');
+  return h('span', { class: 'count-chip miss-chip', title: `図にいないメンバー（${miss.length}人）：` + miss.map(name).join('、') }, `いない：${shown}`);
+}
+
 // 同じ人が図に2人以上いるときの警告（赤字）
 function DupChip(shapes, ix) {
   const d = duplicatePersons(shapes, ix);
@@ -2639,6 +2650,7 @@ export function EditorView() {
         MenuBar('editor', editorMenus(setTool, zoomIn, zoomOut), draw)),
       here.length ? h('div', { class: 'pres-tags in-editor', title: 'この図を開いている人' }, here.map((p) => h('span', { key: p.pid, class: 'pres-tag', style: { background: colorOf(p.email) } }, p.name))) : null,
       CountChip(shapes, ix),
+      MissChip(shapes, ix),
       DupChip(shapes, ix),
       h('button', { class: 'btn ed-show', title: 'この図から閲覧モードで見る', 'aria-label': '閲覧モード', onclick: openShow },
         h('svg', { class: 'ico', viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linejoin': 'round' },

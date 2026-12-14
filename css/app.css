@@ -872,3 +872,4 @@ a.tlink { color: #1155cc; text-decoration: underline; word-break: break-all; }
 .cast-edit.role-list td.aud { text-align: center; width: 96px; }
 .cast-edit.role-list td.aud input { width: 18px; height: 18px; padding: 0; margin: 0; box-shadow: none; }
 .cast-edit.role-list th { white-space: nowrap; }
+.count-chip.miss-chip { max-width: 26em; overflow: hidden; text-overflow: ellipsis; }
