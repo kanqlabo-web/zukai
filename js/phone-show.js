@@ -71,8 +71,9 @@ function openComments() {
 // 閲覧モードを開くたびに、画面のまん中に「左右にスワイプ・タップで送れます」を少しのあいだ出して消す（押しても消える）
 const FLASH = { data: null, until: 0, timer: 0 };
 function Flash(data) {
-  if (FLASH.data !== data) {
-    FLASH.data = data;
+  // ページを開くたびに1回（中身を読み直して差し替えたときには出さない）
+  if (FLASH.data !== S.route) {
+    FLASH.data = S.route;
     FLASH.until = Date.now() + 2200;
     clearTimeout(FLASH.timer);
     FLASH.timer = setTimeout(rerender, 2300);
@@ -86,6 +87,10 @@ function Flash(data) {
       h('span', { class: 'ph-flash-key' }, arrow('M6 12h36M34 4l8 8-8 8'))),
     h('div', { class: 'ph-flash-text' }, '左右にスワイプ、またはタップで送れます'));
 }
+
+const me = () => ({ name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' });
+const fail = () => toast('保存できませんでした。通信を確かめてください', 'error', 6000);
+const preview = (t, n = 40) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
 
 // このタイミング（図解 b と、テマ友の off〜nextOff）に付いている、未解決のコメント
 function commentsAt(t, s, nextOff) {

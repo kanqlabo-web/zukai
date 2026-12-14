@@ -107,6 +107,14 @@ export async function get(path) {
 export async function getCached(path) {
   try { const s = await F.getDocFromCache(ref(path)); return s.exists() ? data(s) : null; } catch (e) { return get(path); }
 }
+// 端末の控え（オフラインキャッシュ）だけから読む。控えになければ undefined（getFromCache）・空の配列（listFromCache）
+// iPhone の Safari でほかのアプリから戻ったときなど、サーバーとの接続が戻るまで何秒も待たされないように使う
+export async function getFromCache(path) {
+  try { const s = await F.getDocFromCache(ref(path)); return s.exists() ? data(s) : null; } catch (e) { return undefined; }
+}
+export async function listFromCache(col, where) {
+  try { const s = await F.getDocsFromCache(q(col, where)); return s.docs.map((d) => ({ id: d.id, ...data(d) })); } catch (e) { return []; }
+}
 export async function set(path, d) { await F.setDoc(ref(path), enc(d)); }
 export async function update(path, patch) { await F.updateDoc(ref(path), conv(patch)); }
 export async function remove(path) { await F.deleteDoc(ref(path)); }

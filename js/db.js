@@ -58,6 +58,17 @@ export const db = {
   update: (path, patch) => track([path], () => raw.update(path, patch)),
   remove: (path) => track([path], () => raw.remove(path)),
   list: (col, where) => guard(impl.list(col, where)),
+  // 控え（端末のオフラインキャッシュ）にあればそれを、なければサーバーから読む。hit(true/false) で控えから読めたかを知らせる
+  getFast: async (path, hit) => {
+    if (impl.getFromCache) { const v = await impl.getFromCache(path); if (v !== undefined && v !== null) { if (hit) hit(true); return v; } }
+    if (hit) hit(false);
+    return guard(impl.get(path));
+  },
+  listFast: async (col, where, hit) => {
+    if (impl.listFromCache) { const v = await impl.listFromCache(col, where); if (v.length) { if (hit) hit(true); return v; } }
+    if (hit) hit(false);
+    return guard(impl.list(col, where));
+  },
   // 読めなくてもエラーを出さない（ホームのカードの絵など、なくても困らないもの）
   listQuiet: (col, where) => impl.list(col, where),
   watchDoc: (path, cb, onErr) => impl.watchDoc(path, cb, onErr || errorHandler),

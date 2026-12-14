@@ -103,13 +103,34 @@ function onRoute() {
     // 「書き出す」から来たとき（#…?export）は、すぐに書き出しの画面を出す
     const exp = r.name === 'print' && /\?export\b/.test(location.hash);
     if (exp) window.history.replaceState(window.history.state, '', location.href.replace(/\?export\b/, ''));
-    M.loadPrint(r.params, r.name === 'show').then((data) => { S.d.print = data; rerender(); if (exp) M.autoExport(); })
-      .catch((e) => { S.d.printError = e.message || String(e); rerender(); });
+    // 閲覧モードは、まず端末の控え（オフラインキャッシュ）から出し、そのあとサーバーから読み直して違えば差し替える
+    // （iPhone の Safari でほかのアプリから戻ると、サーバーにつながり直すまで何秒も待たされていた）
+    const show = r.name === 'show';
+    const fast = show && PHONE; // スマホ版だけ
+    M.loadPrint(r.params, show, { cache: fast }).then((data) => {
+      S.d.print = data; rerender(); if (exp) M.autoExport();
+      if (fast) refreshShow(r, data);
+    }).catch((e) => { S.d.printError = e.message || String(e); rerender(); });
   }
   window.scrollTo(0, 0);
   rerender();
 }
 window.addEventListener('hashchange', onRoute);
+
+function refreshShow(r, cached) {
+  M.loadPrint(r.params, true, { full: true }).then((fresh) => {
+    if (S.route !== r || S.d.print !== cached) return; // 別のページに移った
+    const key = (d) => JSON.stringify([d.work, d.targets.map((t) => [t.draft, t.track, t.blocks, t.diagrams])]);
+    const wait = () => new Promise((ok) => { const f = () => (cached.partial ? setTimeout(f, 200) : ok()); f(); });
+    wait().then(() => {
+      if (S.route !== r || S.d.print !== cached || key(fresh) === key(cached)) return;
+      // 読み込み済みの写真は引き継ぐ
+      for (const t of fresh.targets) { const o = cached.targets.find((x) => x.draft.id === t.draft.id); if (o) Object.assign(t.images, o.images); }
+      S.d.print = fresh;
+      rerender();
+    });
+  }).catch(() => {});
+}
 
 // ---------- リンクから参加 ----------
 async function joinByLink({ w, key }) {
