@@ -64,7 +64,7 @@
 }
 
 /* 下の帯の「自分」（自分目線） */
-.ph-bar .ph-me { flex: 1.2; min-width: 0; min-height: 44px; border-radius: 10px; font-weight: 700; color: var(--accent); }
+.ph-bar .ph-me { flex: 1 1 0; min-width: 0; min-height: 44px; border-radius: 10px; font-weight: 700; color: var(--accent); }
 .ph-bar .ph-me .sel-label { overflow: hidden; text-overflow: ellipsis; }
 
 /* 文字を選んでいるときの「コメント」、選んだ語句の表示 */
@@ -77,3 +77,10 @@
 .ph-hint-list li { margin: 6px 0; }
 .ph-hint-foot { padding: 10px 14px 14px; display: flex; justify-content: flex-end; }
 .ph-hint-foot .btn { min-height: 44px; min-width: 120px; }
+
+/* 下の帯のボタンの文字は折り返さない。コメントの件数はアイコンの右上に */
+.ph-act { white-space: nowrap; padding: 0 6px; flex-shrink: 0; }
+.ph-lbl { overflow: hidden; text-overflow: ellipsis; }
+.ph-ico { position: relative; display: inline-flex; flex: none; margin-right: 2px; }
+.ph-ico .ph-badge { position: absolute; top: -7px; right: -9px; min-width: 12px; padding: 0 3px; line-height: 15px; font-size: 10px; font-weight: 700; text-align: center; background: var(--danger); color: #fff; border: 1.5px solid #fff; box-sizing: content-box; }
+.ph-act.on .ph-ico .ph-badge { border-color: var(--accent); }

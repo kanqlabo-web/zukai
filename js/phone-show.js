@@ -110,7 +110,9 @@ export function PhoneShowBar(data, t, s, nextOff) {
   return h('div', { class: 'ph-bar' },
     ShowMeSelect(data, true),
     h('button', { class: 'ph-act' + (SEL.on && edit ? ' on' : ''), type: 'button', onclick: openComments },
-      icon('comment', 20), h('span', null, SEL.on && edit ? '選んだ所に' : 'コメント'), n && !(SEL.on && edit) ? h('span', { class: 'ph-badge' }, String(n)) : null),
+      // 件数はアイコンの右上に通知のように出す（文字の横に並べると「コメント」が2行に折り返していた）
+      h('span', { class: 'ph-ico' }, icon('comment', 20), n && !(SEL.on && edit) ? h('span', { class: 'ph-badge', 'aria-label': `${n}件` }, n > 99 ? '99+' : String(n)) : null),
+      h('span', { class: 'ph-lbl' }, SEL.on && edit ? '選んだ所に' : 'コメント')),
     edit ? h('button', { class: 'ph-act', type: 'button', disabled: U.busy, onclick: () => addPhoto(data, t, s) },
       icon('camera', 20), h('span', null, U.busy ? '保存しています…' : '写真メモ')) : null);
 }
