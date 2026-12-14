@@ -918,6 +918,8 @@ function ItemView(w, d, b, it, i, items, rows) {
       im && diagramLike[im.id] === true ? { label: '図解にする', onclick: () => photoToDiagram(w, d, b, it, im) } : null,
       inRow ? null : { label: 'ページの幅に', onclick: () => setPhotoWidth(w, d, b, it, 100) },
       prevImg ? { label: '前の写真の横に並べる', checked: !!it.beside, onclick: () => setBeside(w, d, b, it, items0[i - 1], !it.beside) } : null,
+      im ? { label: '右に90°回転', onclick: () => rotatePhoto(w, d, im, 1) } : null,
+      im ? { label: '左に90°回転', onclick: () => rotatePhoto(w, d, im, -1) } : null,
       '-',
       { label: '写真を削除', kbd: 'Delete', onclick: () => removeItem(w, d, b, it) },
     ];
@@ -933,6 +935,7 @@ function ItemView(w, d, b, it, i, items, rows) {
         tb('beside', '前の写真の横に並べる', () => { if (!it.beside) setBeside(w, d, b, it, items0[i - 1], true); }, !!it.beside),
         h('span', { class: 'tb-sep' }),
       ] : null,
+      im ? tb('rotate', '右に90°回転', () => rotatePhoto(w, d, im, 1)) : null,
       inRow ? null : tb('fitwidth', 'ページの幅に', () => setPhotoWidth(w, d, b, it, 100)),
       tb('more', '写真のオプション', (e) => { const r = e.currentTarget.getBoundingClientRect(); openContextMenu(r.left, r.bottom + 4, menuItems(), rerender); })) : null;
     return h('div', { ...pickable, oncontextmenu: (e) => { if (e.target.closest('input')) return; selectItem(it, e.target); e.itemMenu = menuItems(); }, class: 'item image' + (sel ? ' selected' : '') + (inRow ? ' in-row' : ''), style: inRow ? { width: pw + '%' } : null },
@@ -983,6 +986,28 @@ async function photoToDiagram(w, d, b, it, im) {
     S.ui.selItem = null;
     openEditor(w, gid);
   } catch (e) { toast('図解にできませんでした: ' + (e.message || e), 'error', 6000); }
+}
+
+// 写真を90°回す（dir 1：右回り、-1：左回り）。写真そのものを回して保存し直す（元に戻すで戻せる）
+const rotating = new Set();
+async function rotatePhoto(w, d, im, dir) {
+  if (rotating.has(im.id)) return;
+  rotating.add(im.id);
+  try {
+    const img = await new Promise((res, rej) => { const x = new Image(); x.onload = () => res(x); x.onerror = () => rej(new Error('写真を読み込めませんでした')); x.src = im.data; });
+    const sw = img.naturalWidth, sh = img.naturalHeight;
+    const c = document.createElement('canvas');
+    c.width = sh; c.height = sw;
+    const ctx = c.getContext('2d');
+    ctx.translate(sh / 2, sw / 2);
+    ctx.rotate(dir * Math.PI / 2);
+    ctx.drawImage(img, -sw / 2, -sh / 2);
+    let q = 0.85, data = c.toDataURL('image/jpeg', q);
+    while (data.length > 450000 && q > 0.4) { q -= 0.1; data = c.toDataURL('image/jpeg', q); }
+    await db.update(P.doc(w, 'images', im.id), { data, w: c.width, h: c.height });
+    touch(w, d);
+  } catch (e) { toast('回転できませんでした: ' + (e.message || e), 'error'); }
+  rotating.delete(im.id);
 }
 
 // 写真を前の写真の横に並べる（並べるときは、2枚が1行に入る幅にする）
