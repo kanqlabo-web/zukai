@@ -10,7 +10,7 @@ import { shapesFromClipboard, MARK } from './clippaste.js';
 import { W, H, stageFrame, StageSVG, shapeNode, sortShapes, moveShape, shapeCenter, shapeBBox, simplify, LAYER, layoutLabels, isRegion, isFillable, canName, insideShape, linePoints } from './stage.js';
 import { PRESET_NAMES } from './preset.js';
 import { fillWeight, pointsFor } from './fill.js';
-import { castWithActor, duplicatePersons, workIndex, roleListOf, personCast, personNo, personRole, roleShort, rolesOf, roleText, roleVisible, roleKey } from './cast.js';
+import { castWithActor, duplicatePersons, workIndex, roleListOf, roleLink, personCast, personNo, personRole, roleShort, rolesOf, roleText, roleVisible, roleKey } from './cast.js';
 import { isDialogOpen } from './dialog.js';
 import { UndoButtons, undoAll, redoAll } from './undo.js';
 import { icon } from './icons.js';
@@ -1794,9 +1794,11 @@ function propRoleVis(before, after) {
 
 // 役ごとに、図へ役名（キャラクターの表記）を出すかどうか
 // この図でのその人の役名の表示（黒い円の有無。役で置いた人は、その役を決めていなければ表示）
-function visOf(cid, i) {
+function visOf(cid, i, shape) {
   const ix = idx();
-  const sh = Object.values(merged()).find((x) => isPerson(x) && (personCast(x, ix) || {}).id === cid);
+  // 選んでいる人があればその人で。なければ、その人の黒い円の人を先に見る（図に出ている名前と合わせる）
+  const all = Object.values(merged()).filter((x) => isPerson(x) && (personCast(x, ix) || {}).id === cid);
+  const sh = shape || all.find((x) => x.ring) || all[0];
   const pr = sh && personRole(sh, ix);
   return roleVisible(E.roleVis, cid, i, !!(sh && sh.ring), !!(pr && pr.i === i));
 }
@@ -1922,6 +1924,8 @@ function SelPanel() {
     const ix = idx();
     const m = personCast(one, ix);
     const pr = personRole(one, ix);
+    // オーディション役の人（メンバーで置いて、役はほぼ確定）：役は見せるだけ。この図の役・書き添えは出さない
+    const audRole = m && !pr ? rolesOf(m).map((r) => roleLink(r, ix.allRoles)).find((r) => r && r.aud) : null;
     // だれか：番号と名前・役を1行で
     parts.push(Sec('だれ'));
     if (!pr) parts.push(h('div', { class: 'prop' }, PLabel('番号', E.swap ? 'ほかの人と同じ番号にすると、2人の番号を入れ替えます（上の「同じ人と入れ替える」がオン）。' : 'ほかの人と同じ番号にしても入れ替えません（同じ人が2人になります）。入れ替えたいときは、上の「同じ人と入れ替える」をオンに。'),
@@ -1931,7 +1935,10 @@ function SelPanel() {
         onchange: (e) => setPersonNo(one, e.target.value),
       }),
       m ? h('span', { class: 'who-name' }, m.name || '名前なし') : h('span', { class: 'muted small' }, '番号なし')));
-    if (ix.roles.length || one.rid) {
+    if (audRole) {
+      parts.push(h('div', { class: 'prop' }, PLabel('役', 'オーディションで決まった役です。役の一覧・メンバー一覧で決めたとおりに出ます。'),
+        h('span', { class: 'who-name' }, roleText(m) || audRole.name)));
+    } else if (ix.roles.length || one.rid) {
       parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。'),
         Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => setPersonRole(one, e.target.value) },
           h('option', { value: '' }, m && !pr && roleText(m) ? `${roleText(m)}（メンバーの役）` : '（役で置かない）'),
@@ -1945,7 +1952,7 @@ function SelPanel() {
       }
     }
     // この図だけの役名（メンバーで置いた人。役の一覧・メンバー一覧には載らない）
-    if (m && !pr && one.ring) {
+    if (m && !pr && !audRole && one.ring) {
       parts.push(h('div', { class: 'prop' }, PLabel('この図の役', 'その場面にしか出ないモブなどに。入れると、メンバー一覧の役名の代わりにこの役名が出ます。役の一覧・メンバー一覧には載りません。'),
         h('input', {
           key: 'sr-' + one.id, value: one.sceneRole || '', placeholder: '例：村人（この図だけ）', class: 'grow', 'aria-label': 'この図の役',
@@ -1954,7 +1961,7 @@ function SelPanel() {
           onchange: (e) => { const v = e.target.value.trim(); const n = { ...E.shapes[one.id] }; if (v) n.sceneRole = v; else delete n.sceneRole; commit({ [one.id]: n }); },
         })));
     }
-    if (!pr && (!m || one.ring)) parts.push(h('div', { class: 'prop' }, PLabel(m ? '書き添え' : '役名', m ? '役名の横に足す文字です。' : '番号なしの人の横に出す名前です。'),
+    if (!pr && !audRole && (!m || one.ring)) parts.push(h('div', { class: 'prop' }, PLabel(m ? '書き添え' : '役名', m ? '役名の横に足す文字です。' : '番号なしの人の横に出す名前です。'),
       h('input', {
         key: 'lb-' + one.id, value: one.label || '', placeholder: m ? '役名の横に足す文字' : '例：村人、兵士', class: 'grow', 'aria-label': m ? '書き添え' : '役名',
         oninput: (e) => { E.temp[one.id] = { ...one, label: e.target.value }; draw(); },
@@ -1979,7 +1986,8 @@ function SelPanel() {
     {
       const ms = persons.filter((x) => !personRole(x, ixp) && x.ring).map((x) => personCast(x, ixp)).filter((m) => m && rolesOf(m).some((r) => r.label));
       if (ms.length) {
-        const states = ms.flatMap((m) => rolesOf(m).map((r, i) => (r.label ? visOf(m.id, i) : null)).filter((x) => x !== null));
+        const shOf = (m) => persons.find((x) => x.ring && (personCast(x, ixp) || {}).id === m.id);
+        const states = ms.flatMap((m) => rolesOf(m).map((r, i) => (r.label ? visOf(m.id, i, shOf(m)) : null)).filter((x) => x !== null));
         const cur = states.every((x) => x) ? true : states.every((x) => !x) ? false : null;
         parts.push(h('div', { class: 'prop' }, PLabel('キャラ名', `黒い円の${ms.length > 1 ? ms.length + '人' : '人'}のキャラ名を切り替えます。黒い円のない人には出ません。役で置いた人は、いつも表示します。`),
           Seg([[true, '表示'], [false, '隠す']], cur, (v) => setRolesMany(ms, v))));
