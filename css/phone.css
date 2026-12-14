@@ -50,3 +50,13 @@
   .ph-bar { padding-top: 5px; padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
   .ph-act { min-height: 38px; }
 }
+
+/* スマホ版の閲覧モード（縦向き）：図を画面の幅いっぱいに、テマ友より解説を大きく取る */
+@media (orientation: portrait) {
+  .show.is-phone .show-fig { padding: 4px 0; }
+  .show.is-phone .show-fig .show-stage { border-radius: 0; box-shadow: none; }
+  .show.is-phone .show-arrow { display: none; } /* 左右の印は図にかぶるので出さない（左右を押す・スワイプ・上の ◀ ▶ で送れる） */
+  .show.is-phone .show-notes { flex: 1 1 auto; max-height: 64%; padding: 10px 14px; font-size: 17px; }
+  .show.is-phone .show-notes .cue { font-size: 18px; }
+  .show.is-phone .show-script { flex: 1 1 0; min-height: 36%; font-size: 13px; padding-bottom: 20vh; }
+}

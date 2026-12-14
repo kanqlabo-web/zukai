@@ -153,7 +153,7 @@ export function ShowView() {
     return Infinity;
   })();
 
-  return h('main', { class: 'show side-' + side, tabindex: '-1' },
+  return h('main', { class: 'show side-' + side + (PHONE ? ' is-phone' : ''), tabindex: '-1' },
     h('div', { class: 'show-bar' },
       h('a', { class: 'btn', href: backHref(), 'aria-label': '戻る' }, PHONE ? '←' : '← 戻る'),
       h('div', { class: 'show-title' }, title),
