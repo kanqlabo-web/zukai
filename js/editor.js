@@ -1955,7 +1955,7 @@ function SelPanel() {
     } else if (ix.allRoles.length || one.rid) {
       parts.push(h('div', { class: 'prop' }, PLabel('役', '役の一覧の役で置くと、役名と黒い円がいつも出ます。役者が決まると、その人の番号になります。オーディション役を選ぶと、その役者で置きます。'),
         Select({ redraw: draw, value: one.rid && !one.cid ? one.rid : '', onchange: (e) => choosePersonRole(one, e.target.value) },
-          h('option', { value: '' }, m && !pr && roleText(m) ? `${roleText(m)}（メンバーの役）` : '（役で置かない）'),
+          h('option', { value: '' }, m && !pr ? '役なし・別の役' : '（役で置かない）'),
           ix.allRoles.map((r) => h('option', { key: r.id, value: r.id }, (r.name || r.label) + (ix.byRid[r.id] ? '' : '（未定）'))))));
       // 役者をここで替える（すべての図とメンバー一覧に反映）
       if (pr) {
