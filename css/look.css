@@ -437,3 +437,5 @@
 .keep-pane svg { width: 100%; height: auto; border: 1px solid var(--line, #ddd); border-radius: 6px; background: #fff; }
 .check-field .keep-cmp { grid-column: 1 / -1; }
 .keep-dlg { overflow-y: auto; }
+/* 選んでいないカード：長いコメント・返信は3行まで（選ぶと全部） */
+.cmt-card:not(.on) .cmt-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

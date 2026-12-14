@@ -429,15 +429,19 @@ function Card(c) {
     h('div', { class: 'cmt-quote' + (lost ? ' lost' : '') }, lost ? '元の文字は削除されたか、書き換えられました：' + preview(quoteOf(c), 40) : preview(quoteOf(c))),
     c.done ? h('div', { class: 'cmt-resolved' }, `${(c.doneBy && c.doneBy.name) || ''}さんが解決にしました`) : null,
     body(c.by, c.ts, c.edited, c.text, null),
-    // 選んでいないカードは、返信をたたんで件数だけ出す（場所を取らないように）
-    on || !replies.length ? (() => {
-      // 返信が多いときは、間を「他 n件の返信」にたたむ（押すと全部出す）
-      const fold = replies.length > 3 && !C.unfold[c.id];
-      const show = fold ? [replies[0], null, replies[replies.length - 1]] : replies;
+    // 返信：選んでいるときは全部（多いときは間を「他 n件の返信」にたたみ、押すと全部出す）。
+    // 選んでいないときは、少なければ（行の目安で6行まで・返信3件まで）そのまま全部、多ければ最初のコメントと最後の返信だけ
+    (() => {
+      if (!replies.length) return null;
+      const lines = (t) => Math.max(1, Math.ceil(String(t || '').length / 20));
+      const small = replies.length <= 3 && [c, ...replies].reduce((n, x) => n + Math.min(3, lines(x.text)), 0) <= 6;
+      const fold = on ? replies.length > 3 && !C.unfold[c.id] : !small;
+      const show = fold ? (on ? [replies[0], null, replies[replies.length - 1]] : [null, replies[replies.length - 1]]) : replies;
+      const hidden = replies.length - show.filter(Boolean).length;
       return show.map((r) => r ? h('div', { key: r.id, class: 'cmt-reply' }, body(r.by, r.ts, r.edited, r.text, r.id))
-        : h('button', { key: 'fold', class: 'linklike cmt-fold', onclick: (e) => { e.stopPropagation(); C.unfold[c.id] = true; rerender(); } }, `他 ${replies.length - 2}件の返信`));
-    })()
-      : h('div', { class: 'cmt-more' }, `返信 ${replies.length}件`),
+        : on ? h('button', { key: 'fold', class: 'linklike cmt-fold', onclick: (e) => { e.stopPropagation(); C.unfold[c.id] = true; rerender(); } }, `他 ${hidden}件の返信`)
+          : h('div', { key: 'fold', class: 'cmt-fold' }, `他 ${hidden}件の返信`));
+    })(),
     // 元のドキュメントからコピーしたものがあれば、いちばん下に1回だけ
     CopiedNote([c, ...replies].find((x) => x.by && x.by.copied) ? { copied: true } : null),
     on && !c.done ? h('div', { class: 'cmt-reply-box' },
