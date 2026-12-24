@@ -1444,7 +1444,7 @@ function up(e) {
       if (s.rx < 14 && s.ry < 14) { s.rx = 110; s.ry = 60; }
       s.x = Math.round(s.x); s.y = Math.round(s.y); s.rx = Math.round(s.rx); s.ry = Math.round(s.ry);
     } else {
-      if (s.w < 28 && s.h < 28) { s.w = s.t === 'preset' ? 120 : 180; s.h = s.t === 'preset' ? 100 : 90; }
+      if (s.w < 28 && s.h < 28) { s.w = s.t === 'preset' ? 120 : 180; s.h = s.t === 'preset' ? (s.preset === 'blockArc' ? 120 : 100) : 90; }
       s.x = Math.round(s.x); s.y = Math.round(s.y); s.w = Math.round(s.w); s.h = Math.round(s.h);
     }
     commit({ [d.id]: s });
@@ -1537,7 +1537,7 @@ function setWidthLive(list, v) {
 const PRESET_KINDS = Object.entries(PRESET_NAMES);
 function PresetToolPanel() {
   return h('div', null,
-    h('div', { class: 'panel-title' }, 'カーブ矢印を置く'),
+    h('div', { class: 'panel-title' }, 'カーブ矢印・アーチを置く'),
     h('p', { class: 'small' }, 'ドラッグした四角の大きさで置きます（クリックだけなら決まった大きさ）。形は Googleスライドの図形と同じです。'),
     h('div', { class: 'prop' }, PLabel('種類'), Seg(PRESET_KINDS, E.presetKind || 'curvedUpArrow', (v) => { E.presetKind = v; draw(); })));
 }
@@ -2138,6 +2138,10 @@ function SelPanel() {
     parts.push(Sec('形'));
     parts.push(h('div', { class: 'prop' }, PLabel('種類'), Seg(PRESET_KINDS, one.preset, (v) => { E.presetKind = v; setProps({ preset: v, adj: null }); })));
     parts.push(h('div', { class: 'prop' }, PLabel('左右'), Seg([[false, 'そのまま'], [true, '反転']], !!one.fh, (v) => setProps({ fh: v }))));
+    if (one.preset === 'blockArc') {
+      const th = (one.adj && one.adj.adj3 != null) ? one.adj.adj3 : 25000;
+      parts.push(h('div', { class: 'prop' }, PLabel('太さ'), Seg([[12000, '細い'], [25000, 'ふつう'], [38000, '太い']], [12000, 25000, 38000].reduce((a, b) => (Math.abs(b - th) < Math.abs(a - th) ? b : a)), (v) => setProps({ adj: { ...(one.adj || {}), adj3: v } }))));
+    }
   }
   if (one && one.t === 'arrow') {
     parts.push(Sec('形'));
