@@ -1483,6 +1483,24 @@ document.addEventListener('keydown', (e) => {
 });
 
 // 話・トラックの名前と、前後のトラックへのボタン（それぞれ最新の稿を開く）
+// 固定した上の部分の高さを測り、書式のバーをそのすぐ下に止める（--head-bottom）
+let headObs = null, headEl = null;
+function watchHead() {
+  const el = document.querySelector('.draft-head');
+  if (!el || el === headEl) return;
+  headEl = el;
+  if (headObs) headObs.disconnect();
+  const set = () => {
+    const tb = document.querySelector('.topbar');
+    const t = tb ? tb.offsetHeight : 48;
+    document.documentElement.style.setProperty('--topbar-h', t + 'px');
+    document.documentElement.style.setProperty('--head-bottom', (t + (el.isConnected ? el.offsetHeight : 0)) + 'px');
+  };
+  headObs = new ResizeObserver(set);
+  headObs.observe(el);
+  set();
+}
+
 function TrackNav(w, d, ep, track) {
   const nb = neighborDrafts(d);
   const btn = (n, side) => n ? h('a', {
@@ -1495,6 +1513,7 @@ function TrackNav(w, d, ep, track) {
 }
 
 export function DraftView() {
+  requestAnimationFrame(watchHead);
   const { w, d, draft, track, ep, work, drafts } = ctx();
   if (!S.d.drafts || work === undefined) return h('main', { class: 'page' }, h('p', { class: 'muted' }, '読み込み中…'));
   if (!draft) return h('main', { class: 'page' }, h('p', null, 'この稿は見つかりませんでした（削除された可能性があります）。'), h('a', { href: `#/w/${w}` }, 'ライブラリーページへ'));
@@ -1513,10 +1532,12 @@ export function DraftView() {
   const off = (on, title) => (on ? { class: ' is-off', title: 'まだ中身がありません', 'aria-disabled': 'true' } : { class: '', title });
 
   return h('main', { class: 'page draft-page' },
+    // 上の部分（題名・メニュー・ボタン）は、スクロールしても上に残す。書式のバーはそのすぐ下に止まる（高さは watchHead で測る）
     h('div', { class: 'draft-head' },
       h('div', { class: 'grow' },
-        TrackNav(w, d, ep, track),
-        h('h1', { class: 'sheet-name' }, draftTitle(work, ep, track, draft)),
+        h('div', { class: 'title-row' },
+          h('h1', { class: 'sheet-name', title: draftTitle(work, ep, track, draft) }, draftTitle(work, ep, track, draft)),
+          TrackNav(w, d, ep, track)),
         MenuBar('doc', docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }), rerender)),
       h('div', { class: 'actions' },
         ModeSwitch(w),

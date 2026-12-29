@@ -475,3 +475,20 @@ body.modal-open .sg-banner { position: fixed; top: auto; bottom: 12px; left: 50%
 .sg-img { max-width: 200px; max-height: 140px; border-radius: 4px; margin-top: 4px; }
 body.modal-open .sg-banner .sg-long { display: none; }
 body.modal-open .sg-banner > span { min-width: 0; }
+
+/* 稿のページの上の部分：Googleドキュメントのように2行（題名＋話・トラック / メニュー）に詰め、スクロールしても残す */
+@media (min-width: 641px) {
+  .draft-head { position: sticky; top: var(--topbar-h, 49px); z-index: 19; align-items: center; flex-wrap: nowrap; gap: 12px; margin: 0 -8px 8px; padding: 4px 8px; background: var(--bg); }
+  .draft-head > .grow { min-width: 0; flex: 1 1 auto; }
+  .draft-head .title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .draft-head .sheet-name { font-size: 18px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; word-break: normal; }
+  .draft-head .track-line { flex-shrink: 0; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+  .draft-head .menubar { margin-top: 0; }
+  .draft-head .actions { flex-wrap: nowrap; flex-shrink: 0; gap: 6px; }
+  .draft-head .actions .btn, .draft-head .actions .sel-btn, .draft-head .draft-picker { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+  .format-bar { top: var(--head-bottom, 56px); z-index: 18; }
+}
+@media (min-width: 641px) and (max-width: 1240px) {
+  .draft-head { flex-wrap: wrap; row-gap: 4px; }
+  .draft-head .actions { flex-wrap: wrap; justify-content: flex-start; }
+}
