@@ -48,7 +48,7 @@ export async function saveRoles(w, roles) {
 
 export function joinUrl(w, work) {
   const base = location.href.split('#')[0];
-  if (work.linkRole && work.linkRole !== 'off') return `${base}#/join/${w}/${work.linkKey}`;
+  if (work.linkRole && work.linkRole !== 'off') return `${base}#/w/${w}?k=${work.linkKey}`;
   return `${base}#/w/${w}`;
 }
 
