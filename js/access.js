@@ -1,12 +1,14 @@
 // ライブラリーの共有（Googleドライブと同じ考え方）
 // participants：共有されている全員 / owners：オーナー / viewers：閲覧者 / それ以外は編集者
-// linkRole：'off' | 'viewer' | 'editor'（リンクを知っている全員） / linkKey：リンク用の合言葉
+// suggesters：閲覧者（提案可）。viewers にも入れる（中身は書けず、提案モードで提案だけ出せる。suggest.js）
+// linkRole：'off' | 'viewer' | 'suggester' | 'editor'（リンクを知っている全員） / linkKey：リンク用の合言葉
+// 編集者として招待するリンク：works/{w}/keys/edit = { key }（オーナーだけが読み書き）。URL の ?invite=key で参加すると編集者になる
 import { db, newId } from './db.js';
 import { S } from './state.js';
 import { P } from './model.js';
 import { GROUP_LOOKUP_URL } from './settings.js';
 
-export const ROLE_LABEL = { owner: 'オーナー', editor: '編集者', viewer: '閲覧者' };
+export const ROLE_LABEL = { owner: 'オーナー', editor: '編集者', suggester: '閲覧者（提案可）', viewer: '閲覧者' };
 
 export function roleIn(work, email) {
   if (!work) return null;
@@ -14,15 +16,18 @@ export function roleIn(work, email) {
   if (!work.participants.includes(email)) return null;
   const owners = work.owners || work.admins || [];
   if (owners.includes(email)) return 'owner';
-  if ((work.viewers || []).includes(email)) return 'viewer';
+  if ((work.viewers || []).includes(email)) return (work.suggesters || []).includes(email) ? 'suggester' : 'viewer';
   return 'editor';
 }
 export const myRole = (work) => roleIn(work, S.user && S.user.email);
 export const canEdit = (work) => ['owner', 'editor'].includes(myRole(work));
 export const isOwner = (work) => myRole(work) === 'owner';
+// 提案を出せる（編集できる人と、閲覧者（提案可））
+export const canSuggest = (work) => ['owner', 'editor', 'suggester'].includes(myRole(work));
+export const onlySuggest = (work) => myRole(work) === 'suggester';
 
 export function newShareFields(email) {
-  return { participants: [email], owners: [email], viewers: [], linkRole: 'off', linkKey: newId(20) };
+  return { participants: [email], owners: [email], viewers: [], suggesters: [], linkRole: 'off', linkKey: newId(20) };
 }
 
 // 役割の一覧から、保存する形（participants / owners / viewers）を作る
@@ -31,7 +36,8 @@ export function shareFromRoles(roles) {
   return {
     participants,
     owners: participants.filter((e) => roles[e] === 'owner'),
-    viewers: participants.filter((e) => roles[e] === 'viewer'),
+    viewers: participants.filter((e) => roles[e] === 'viewer' || roles[e] === 'suggester'),
+    suggesters: participants.filter((e) => roles[e] === 'suggester'),
   };
 }
 export function rolesOfWork(work) {
@@ -50,6 +56,13 @@ export function joinUrl(w, work) {
   const base = location.href.split('#')[0];
   return `${base}#/w/${w}`;
 }
+
+// ---------- 編集者として招待するリンク ----------
+const editKeyPath = (w) => `works/${w}/keys/edit`;
+export const inviteUrl = (w, key) => `${location.href.split('#')[0]}#/w/${w}?invite=${key}`;
+export async function loadEditKey(w) { const d = await db.getQuiet(editKeyPath(w)); return (d && d.key) || ''; }
+export async function makeEditKey(w) { const key = newId(24); await db.setQuiet(editKeyPath(w), { key, at: Date.now(), by: (S.user && S.user.email) || '' }); return key; }
+export async function dropEditKey(w) { await db.removeQuiet(editKeyPath(w)); }
 
 // ---------- 名前の表示（ログインしたことのある人のプロフィール） ----------
 const profileCache = {};

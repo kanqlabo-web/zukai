@@ -102,10 +102,22 @@ export async function joinWork(w, key, email) {
   const d = data['works/' + w];
   if (!d || !d.linkRole || d.linkRole === 'off') { const e = new Error('permission-denied'); e.code = 'permission-denied'; throw e; }
   d.participants = [...new Set([...(d.participants || []), email])];
-  if (d.linkRole === 'viewer') d.viewers = [...new Set([...(d.viewers || []), email])];
+  if (d.linkRole === 'viewer' || d.linkRole === 'suggester') d.viewers = [...new Set([...(d.viewers || []), email])];
+  if (d.linkRole === 'suggester') d.suggesters = [...new Set([...(d.suggesters || []), email])];
   d.lastJoin = { by: email, key, at: Date.now() };
   persist();
   return d.linkRole;
+}
+export async function joinInvite(w, key, email) {
+  const d = data['works/' + w];
+  const k = data[`works/${w}/keys/edit`];
+  if (!d || !k || !key || k.key !== key) { const e = new Error('permission-denied'); e.code = 'permission-denied'; throw e; }
+  d.participants = [...new Set([...(d.participants || []), email])];
+  d.viewers = (d.viewers || []).filter((x) => x !== email);
+  d.suggesters = (d.suggesters || []).filter((x) => x !== email);
+  d.lastJoin = { by: email, key, at: Date.now() };
+  persist();
+  return 'editor';
 }
 
 export function watchDoc(path, cb) {

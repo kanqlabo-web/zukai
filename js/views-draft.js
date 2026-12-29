@@ -17,8 +17,8 @@ import { history, auth, mode } from './db.js';
 import { importDocComments, commentReport } from './doccomments.js';
 import { docIdOf } from './gdrive.js';
 import { CHANGELOG_URL } from './version.js';
-import { canEdit } from './access.js';
-import { ModeSwitch, SuggestBar, markedBlock, markedScript } from './suggest.js';
+import { canEdit, onlySuggest } from './access.js';
+import { ModeSwitch, SuggestBar, markedBlock, markedScript, suggesting, startSuggest } from './suggest.js';
 import { workIndex, duplicatePersons } from './cast.js';
 import { resolveAnchor } from './script.js';
 import { others, NameTags, ringStyle } from './presence.js';
@@ -1499,7 +1499,9 @@ export function DraftView() {
   if (!S.d.drafts || work === undefined) return h('main', { class: 'page' }, h('p', { class: 'muted' }, '読み込み中…'));
   if (!draft) return h('main', { class: 'page' }, h('p', null, 'この稿は見つかりませんでした（削除された可能性があります）。'), h('a', { href: `#/w/${w}` }, 'ライブラリーページへ'));
   // 閲覧者は、PDF用の表示で見る
-  if (work && !canEdit(work)) { queueMicrotask(() => location.replace(`#/w/${w}/print/d/${d}`)); return h('main', { class: 'page' }, h('p', { class: 'muted' }, '閲覧用の表示に切り替えています…')); }
+  // 閲覧者（提案可）は、いつも提案モードで開く
+  if (work && onlySuggest(work) && !suggesting()) { queueMicrotask(() => startSuggest(w)); return h('main', { class: 'page' }, h('p', { class: 'muted' }, '提案モードで開いています…')); }
+  if (work && !canEdit(work) && !onlySuggest(work)) { queueMicrotask(() => location.replace(`#/w/${w}/print/d/${d}`)); return h('main', { class: 'page' }, h('p', { class: 'muted' }, '閲覧用の表示に切り替えています…')); }
   const blocks = S.d.blocks || [];
   const text = scriptOf(draft).text;
   const rows = buildRows(text, blocks, draft.spkFix);

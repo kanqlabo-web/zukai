@@ -217,6 +217,7 @@ export const db = {
     watch: (path, cb, onErr) => impl.roomWatch(path, cb, onErr || (() => {})),
   },
   joinWork: (w, key, email) => impl.joinWork(w, key, email),
+  joinInvite: (w, key, email) => impl.joinInvite(w, key, email),
   set: (path, data) => track([path], () => raw.set(path, data)),
   update: (path, patch) => track([path], () => raw.update(path, patch)),
   remove: (path) => track([path], () => raw.remove(path)),

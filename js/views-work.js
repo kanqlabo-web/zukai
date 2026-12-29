@@ -18,7 +18,7 @@ import { ask, confirmBox } from './dialog.js';
 import { carryComments } from './model.js';
 import { castWithActor, ensureCastIds, numberCast, rolesOf, roleListOf, castIndex, workIndex } from './cast.js';
 import { StageSVG } from './stage.js';
-import { myRole, canEdit, isOwner, ROLE_LABEL, rolesOfWork, saveRoles, joinUrl, profileName, openGroupWindow, waitGroups, cancelGroupWait } from './access.js';
+import { myRole, canEdit, canSuggest, isOwner, ROLE_LABEL, rolesOfWork, saveRoles, joinUrl, inviteUrl, loadEditKey, makeEditKey, dropEditKey, profileName, openGroupWindow, waitGroups, cancelGroupWait } from './access.js';
 import { GROUP_LOOKUP_URL, ADMIN_EMAILS } from './settings.js';
 import { CastTable } from './sheet.js';
 import { others, NameTags } from './presence.js';
@@ -115,6 +115,7 @@ export function WorkView() {
   if (work === null) return h('main', { class: 'page' }, h('p', null, 'このライブラリーは見つからないか、あなたに共有されていません。'), h('a', { href: '#/' }, 'ライブラリー一覧へ'));
   const eps = (S.d.episodes || []).slice().sort(byOrder);
   const edit = canEdit(work);
+  const sugg = canSuggest(work); // 閲覧者（提案可）も稿のページ（提案モード）を開く
   const owner = isOwner(work);
   const tracks = S.d.tracks || [];
   const drafts = S.d.drafts || [];
@@ -140,7 +141,7 @@ export function WorkView() {
           { label: '前の稿のコメントを、全トラックの最新の稿にまとめて写す', fn: () => carryAllComments(w) },
           owner ? { label: 'このライブラリーを削除', danger: true, fn: () => confirmDeleteWork(w, work) } : null,
         ]) : null)),
-    !edit ? h('div', { class: 'note' }, 'このライブラリーは閲覧のみで共有されています。見ることとPDFの書き出しができます。') : null,
+    !edit ? h('div', { class: 'note' }, sugg ? 'このライブラリーは閲覧者（提案可）で共有されています。稿を開くと提案モードになり、直しを提案として出せます（反映は編集できる人が承認したとき）。' : 'このライブラリーは閲覧のみで共有されています。見ることとPDFの書き出しができます。') : null,
     h('p', { class: 'muted small prefix-row' }, `PDFのタイトル例：${work.prefix ?? '【表現活動】'}2話図解_トラ1_第1稿`,
       edit ? h('button', { class: 'btn tiny', onclick: () => changePrefix(workPath, work) }, '変える') : null),
     eps.length === 0 ? h('div', { class: 'empty' }, h('p', null, 'まだ話がありません。'), edit ? h('p', { class: 'muted' }, '「＋ 話を追加」から始めましょう（例：1話、2話）。') : null) : null,
@@ -169,7 +170,7 @@ export function WorkView() {
           const ds = drafts.filter((d) => d.trackId === t.id).sort((a, b) => (b.no || 0) - (a.no || 0));
           const latest = ds[0];
           const here = others().filter((p) => p.d && ds.some((x) => x.id === p.d));
-          const open = latest ? (edit ? `#/w/${w}/d/${latest.id}` : `#/w/${w}/print/d/${latest.id}`) : null;
+          const open = latest ? (sugg ? `#/w/${w}/d/${latest.id}` : `#/w/${w}/print/d/${latest.id}`) : null;
           const empty = !latest || isEmptyDraft(latest);
           // 行のどこを押しても開く（右のボタン・プルダウンを除く）
           return h('li', {
@@ -193,7 +194,7 @@ export function WorkView() {
             h('div', { class: 'track-actions' },
               latest && (ds.length > 1 || edit) ? DraftPicker({
                 drafts: ds, cur: null, edit, canNew: !empty,
-                onPick: (id) => go(edit ? `#/w/${w}/d/${id}` : `#/w/${w}/print/d/${id}`),
+                onPick: (id) => go(sugg ? `#/w/${w}/d/${id}` : `#/w/${w}/print/d/${id}`),
                 onNew: () => newDraftFlow(w, latest, ds),
               }) : null,
               latest ? h('a', { class: 'btn small' + (empty ? ' is-off' : ''), href: empty ? null : `#/w/${w}/show/d/${latest.id}`, 'aria-disabled': empty ? 'true' : null, title: empty ? 'まだ中身がありません' : '図を大きく、1枚ずつ見ます' }, '閲覧モード') : null,
@@ -895,7 +896,7 @@ export function ShareView() {
   const me = S.user.email;
   const owner = isOwner(work);
   const roles = rolesOfWork(work);
-  const order = { owner: 0, editor: 1, viewer: 2 };
+  const order = { owner: 0, editor: 1, suggester: 2, viewer: 3 };
   const people = Object.keys(roles).sort((a, b) => (order[roles[a]] - order[roles[b]]) || a.localeCompare(b));
   const link = work.linkRole || 'off';
   const nameOf = (e) => (e === me ? S.user.name : profileName(e, rerender));
@@ -913,7 +914,7 @@ export function ShareView() {
         }),
         h('div', { class: 'share-add-row' },
           Select({ value: S.ui.shareRole || 'editor', onchange: (e) => { S.ui.shareRole = e.target.value; } },
-            h('option', { value: 'editor' }, '編集者'), h('option', { value: 'viewer' }, '閲覧者'), h('option', { value: 'owner' }, 'オーナー')),
+            h('option', { value: 'editor' }, '編集者'), h('option', { value: 'suggester' }, '閲覧者（提案可）'), h('option', { value: 'viewer' }, '閲覧者'), h('option', { value: 'owner' }, 'オーナー')),
           S.ui.shareBusy ? h('button', { class: 'btn ghost', onclick: cancelGroupWait }, 'やめる') : null,
           h('button', { class: 'btn primary', disabled: !!S.ui.shareBusy, onclick: () => addPeople(w, work) }, S.ui.shareBusy ? 'グループを確認中…' : '追加'))),
       S.ui.shareBusy ? h('p', { class: 'small' }, '開いたウィンドウでグループを確認しています。初めてのときはGoogleの許可画面が出るので、自分のアカウントを選んで許可してください（「Googleで確認されていません」と出たら「詳細」→「〜に移動」）。') : null,
@@ -934,7 +935,7 @@ export function ShareView() {
             await changeRole(w, work, e, v);
             if (e === me && v === 'remove') go('#/');
           },
-        }, h('option', { value: 'owner' }, 'オーナー'), h('option', { value: 'editor' }, '編集者'), h('option', { value: 'viewer' }, '閲覧者'), h('option', { value: 'remove' }, 'アクセス権を削除'))
+        }, h('option', { value: 'owner' }, 'オーナー'), h('option', { value: 'editor' }, '編集者'), h('option', { value: 'suggester' }, '閲覧者（提案可）'), h('option', { value: 'viewer' }, '閲覧者'), h('option', { value: 'remove' }, 'アクセス権を削除'))
           : h('span', { class: 'badge role-' + roles[e] }, ROLE_LABEL[roles[e]])))),
       !owner ? h('div', { class: 'actions' },
         h('span', { class: 'muted small grow' }, '共有の設定を変えられるのはオーナーだけです。'),
@@ -955,13 +956,38 @@ export function ShareView() {
         link !== 'off' ? (owner ? Select({
           value: link, 'aria-label': 'リンクの権限',
           onchange: (e) => db.update(P.work(w), { linkRole: e.target.value, updatedAt: Date.now() }),
-        }, h('option', { value: 'viewer' }, '閲覧者'), h('option', { value: 'editor' }, '編集者')) : h('span', { class: 'badge' }, ROLE_LABEL[link])) : null),
+        }, h('option', { value: 'viewer' }, '閲覧者'), h('option', { value: 'suggester' }, '閲覧者（提案可）'), h('option', { value: 'editor' }, '編集者')) : h('span', { class: 'badge' }, ROLE_LABEL[link])) : null),
       h('div', { class: 'actions' },
         h('button', { class: 'btn', onclick: () => copyText(joinUrl(w, work)) }, icon('link', 16), 'リンクをコピー')),
       h('p', { class: 'muted small' }, link === 'off'
         ? 'リンクをコピーして送っても、上の一覧にいない人は開けません。'
         : 'このページや稿のアドレス（URL）をそのまま送っても参加できます。参加した人は、上の「アクセスできるユーザー」に追加されます。止めるときは「制限付き」に。')),
+
+    owner ? EditInvitePanel(w, link) : null,
   );
+}
+
+// 編集者として招待するリンク（オーナーだけ）。リンク共有を閲覧者にしていても、このリンクを開いた人は編集者になる
+// 合言葉は works/{w}/keys/edit（閲覧者には読めない所）に置く。作り直すと古いリンクは使えなくなる
+function EditInvitePanel(w, link) {
+  const st = S.ui.editKey;
+  if (!st || st.w !== w) {
+    S.ui.editKey = { w, key: null };
+    loadEditKey(w).then((key) => { if (S.ui.editKey && S.ui.editKey.w === w) { S.ui.editKey.key = key; rerender(); } }).catch(() => {});
+  }
+  const key = S.ui.editKey && S.ui.editKey.key;
+  const busy = (fn) => async () => { try { S.ui.editKey.key = await fn(); rerender(); } catch (e) { toast('うまくいきませんでした: ' + (e.message || e), 'error'); } };
+  return h('section', { class: 'panel' },
+    h('h2', null, '編集者として招待するリンク'),
+    h('p', { class: 'muted small' }, link === 'editor'
+      ? 'いまはリンクを知っている全員が編集者になります。リンク共有を閲覧者にしたときも、このリンクを開いた人だけは編集者として参加できます。'
+      : 'このリンクを開いてGoogleでログインした人は、編集者として参加します（閲覧者で参加していた人も編集者になります）。上のリンク共有とは別のリンクなので、編集してほしい人にだけ送ってください。'),
+    key === null ? h('p', { class: 'muted small' }, '読み込み中…')
+      : key ? h('div', { class: 'actions' },
+        h('button', { class: 'btn primary', onclick: () => copyText(inviteUrl(w, key)) }, icon('link', 16), '編集者用のリンクをコピー'),
+        h('button', { class: 'btn', onclick: async () => { if (await confirmBox('編集者用のリンクを作り直します。今のリンクでは参加できなくなります（すでに参加した人はそのまま）。', { ok: '作り直す' })) busy(() => makeEditKey(w))(); } }, 'リンクを作り直す'),
+        h('button', { class: 'btn danger', onclick: async () => { if (await confirmBox('編集者用のリンクを止めます。今のリンクでは参加できなくなります（すでに参加した人はそのまま）。', { ok: '止める', danger: true })) busy(async () => { await dropEditKey(w); return ''; })(); } }, 'リンクを止める'))
+        : h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: busy(() => makeEditKey(w)) }, icon('link', 16), '編集者用のリンクを作る')));
 }
 
 

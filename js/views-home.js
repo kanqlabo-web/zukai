@@ -86,7 +86,7 @@ async function findThumb(w) {
     const best = list.reduce((m, g) => (!m || better(g, m) ? g : m), null);
     thumbs[w.id] = best ? thumbOf(best) : 'none';
     // 編集できる人なら、次からは探さずに済むようライブラリーに覚えておく
-    if (best && myRole(w) !== 'viewer') db.updateQuiet(P.work(w.id), { thumb: thumbs[w.id] }).catch(() => {});
+    if (best && ['owner', 'editor'].includes(myRole(w))) db.updateQuiet(P.work(w.id), { thumb: thumbs[w.id] }).catch(() => {});
   } catch (e) { thumbs[w.id] = 'none'; }
   rerender();
 }

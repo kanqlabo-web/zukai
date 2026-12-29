@@ -19,17 +19,22 @@ service cloud.firestore {
 
     // ---------- 作品の共有 ----------
     // participants：共有されている全員 / owners：オーナー / viewers：閲覧者（それ以外は編集者）
+    // suggesters：閲覧者（提案可）。viewers にも入っている（中身は書けない。提案 suggestions だけ出せる）
     function owners(d) { return d.get('owners', []); }
     function viewers(d) { return d.get('viewers', []); }
+    function suggesters(d) { return d.get('suggesters', []); }
     function validShare(d) {
-      return d.participants is list && owners(d) is list && viewers(d) is list
+      return d.participants is list && owners(d) is list && viewers(d) is list && suggesters(d) is list
         && owners(d).size() > 0
         && d.participants.toSet().hasAll(owners(d).toSet())
         && d.participants.toSet().hasAll(viewers(d).toSet())
+        && viewers(d).toSet().hasAll(suggesters(d).toSet())
         && !owners(d).toSet().hasAny(viewers(d).toSet());
     }
     function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
-    function shareKeys() { return ['participants', 'owners', 'viewers', 'linkRole', 'linkKey', 'lastJoin']; }
+    function shareKeys() { return ['participants', 'owners', 'viewers', 'suggesters', 'linkRole', 'linkKey', 'lastJoin']; }
+    // 編集者として招待するリンクの合言葉（works/{w}/keys/edit。オーナーだけが読み書きできる）
+    function editKeyPath(w) { return /databases/$(database)/documents/works/$(w)/keys/edit; }
 
     function workPath(w) { return /databases/$(database)/documents/works/$(w); }
     function inWork(w) {
@@ -64,37 +69,68 @@ service cloud.firestore {
 
       // リンク共有がオンなら、ページの URL を知っている人が参加できる（Googleドキュメントと同じ）
       allow update: if signedIn() && !(me() in resource.data.participants)
-        && resource.data.get('linkRole', 'off') in ['viewer', 'editor']
+        && resource.data.get('linkRole', 'off') in ['viewer', 'suggester', 'editor']
         && request.resource.data.lastJoin.by == me()
-        && changedKeys().hasOnly(['participants', 'viewers', 'lastJoin'])
+        && changedKeys().hasOnly(['participants', 'viewers', 'suggesters', 'lastJoin'])
         && request.resource.data.participants.toSet() == resource.data.participants.toSet().union([me()].toSet())
         && ((resource.data.linkRole == 'editor'
-              && viewers(request.resource.data).toSet() == viewers(resource.data).toSet())
+              && viewers(request.resource.data).toSet() == viewers(resource.data).toSet()
+              && suggesters(request.resource.data).toSet() == suggesters(resource.data).toSet())
           || (resource.data.linkRole == 'viewer'
-              && viewers(request.resource.data).toSet() == viewers(resource.data).toSet().union([me()].toSet())));
+              && viewers(request.resource.data).toSet() == viewers(resource.data).toSet().union([me()].toSet())
+              && suggesters(request.resource.data).toSet() == suggesters(resource.data).toSet())
+          || (resource.data.linkRole == 'suggester'
+              && viewers(request.resource.data).toSet() == viewers(resource.data).toSet().union([me()].toSet())
+              && suggesters(request.resource.data).toSet() == suggesters(resource.data).toSet().union([me()].toSet())));
+
+      // 編集者として招待するリンク（合言葉付き）を開いた人は、編集者になる（閲覧者・閲覧者（提案可）で参加していた人も）
+      allow update: if signedIn() && exists(editKeyPath(w))
+        && request.resource.data.lastJoin.by == me()
+        && request.resource.data.lastJoin.key == get(editKeyPath(w)).data.key
+        && changedKeys().hasOnly(['participants', 'viewers', 'suggesters', 'lastJoin'])
+        && request.resource.data.participants.toSet() == resource.data.participants.toSet().union([me()].toSet())
+        && viewers(request.resource.data).toSet() == viewers(resource.data).toSet().difference([me()].toSet())
+        && suggesters(request.resource.data).toSet() == suggesters(resource.data).toSet().difference([me()].toSet());
 
       // オーナー以外は、自分で共有から抜けられる
       allow update: if signedIn() && me() in resource.data.participants
         && !(me() in owners(resource.data))
-        && changedKeys().hasOnly(['participants', 'viewers'])
+        && changedKeys().hasOnly(['participants', 'viewers', 'suggesters'])
         && request.resource.data.participants.toSet() == resource.data.participants.toSet().difference([me()].toSet())
-        && viewers(request.resource.data).toSet() == viewers(resource.data).toSet().difference([me()].toSet());
+        && viewers(request.resource.data).toSet() == viewers(resource.data).toSet().difference([me()].toSet())
+        && suggesters(request.resource.data).toSet() == suggesters(resource.data).toSet().difference([me()].toSet());
 
       // 作品の削除はオーナーだけ
       allow delete: if signedIn() && me() in owners(resource.data);
 
       // 練習で送る動きの変更（moves.js）：閲覧者も含めて参加者全員が、自分の名前で新しく送れる
-      // 反映・見送り（書き換え）は、ふだんどおり閲覧者以外（下の {sub=**}）。送った本人は自分のものを消せる
+      // 反映・見送り（書き換え）は、ふだんどおり閲覧者以外（下の {col}/{rest=**}）。送った本人は自分のものを消せる
       match /moves/{id} {
         allow create: if inWork(w) && request.resource.data.by.email == me()
           && request.resource.data.state == 'open';
         allow delete: if inWork(w) && resource.data.by.email == me();
       }
 
-      // 作品の中身：共有されている人は読める。閲覧者以外は書ける
-      match /{sub=**} {
-        allow read: if inWork(w);
-        allow write: if canWrite(w) || canWriteAfter(w);
+      // 提案（suggest.js）：閲覧者（提案可）も、自分の名前で出して書き換え・取り下げができる
+      // 承認・却下（ほかの人の提案の書き換え）は、ふだんどおり閲覧者以外（下の {col}/{rest=**}）
+      match /suggestions/{id} {
+        allow create: if inWork(w) && me() in suggesters(get(workPath(w)).data)
+          && request.resource.data.by.email == me() && request.resource.data.state == 'open';
+        allow update: if inWork(w) && me() in suggesters(get(workPath(w)).data)
+          && resource.data.by.email == me()
+          && request.resource.data.by.email == me() && request.resource.data.state == 'open';
+        allow delete: if inWork(w) && resource.data.by.email == me();
+      }
+
+      // 編集者として招待するリンクの合言葉：オーナーだけ
+      match /keys/{id} {
+        allow read, write: if signedIn() && me() in owners(get(workPath(w)).data);
+      }
+
+      // 作品の中身：共有されている人は読める。閲覧者以外は書ける（合言葉 keys は除く）
+      match /{col}/{rest=**} {
+        allow read: if inWork(w) && col != 'keys';
+        allow write: if (canWrite(w) || canWriteAfter(w)) && col != 'keys';
       }
     }
   }

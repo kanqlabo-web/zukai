@@ -9,8 +9,8 @@
 //   done, skip（承認・却下した数）, handledBy, handledAt }
 //   fields の k は 'items.abc.text' のような点区切りの項目、v は提案の値（del なら消す）、b は提案を始めたときの値（ほかの人の書き換えに気づくため）
 // 1人・1つの稿につき、開いている提案は1つ。提案モードを続けると、その提案が書き換わっていく。
-// いまは編集できる人（オーナー・編集者）だけが提案を出せる。閲覧者に広げるときは、firestore.rules で suggestions の create を
-// moves と同じく参加者全員に許し、稿のページを閲覧者にも提案モードで開けるようにする。
+// 提案を出せるのは、編集できる人（オーナー・編集者。切り替えて使う）と、閲覧者（提案可）（2.81.0〜。いつも提案モード）。
+// 閲覧者（提案可）は works の suggesters に入り、firestore.rules で自分の提案だけ書ける。承認・却下は編集できる人だけ。
 // 提案モードでも、メンバー一覧・役の一覧・コメントなど稿の中身でないものは、そのまま保存される。
 import { h } from './vdom.js';
 import { db, overlay, getDeep, newId, DEL } from './db.js';
@@ -20,6 +20,7 @@ import { icon } from './icons.js';
 import { confirmBox, ask } from './dialog.js';
 import { StageSVG } from './stage.js';
 import { workIndex } from './cast.js';
+import { canEdit, onlySuggest } from './access.js';
 
 const KEY = 'zukai.suggest';
 const META = ['updatedAt', 'updatedBy'];
@@ -337,6 +338,7 @@ export async function withdraw(w, s) {
 // 稿のページの右上：編集 / 提案 の切り替え（Googleドキュメントの「編集中・提案中」と同じ場所の考え方）
 export function ModeSwitch(w) {
   const on = G.mode === 'suggest';
+  if (S.d.work && onlySuggest(S.d.work)) return h('span', { class: 'btn mode-switch is-suggest is-fixed', title: '閲覧者（提案可）なので、直しは提案として出します。反映は編集できる人が承認したときです' }, icon('comment', 16), '提案中');
   return h('button', {
     class: 'btn mode-switch' + (on ? ' is-suggest' : ''),
     title: on ? '提案モード：直しは提案として残り、承認されると反映されます。押すと編集モードに戻ります' : '編集モード：直しはすぐに反映されます。押すと提案モードにします',
@@ -352,8 +354,8 @@ export function SuggestBanner() {
     const who = s && s.by ? s.by.name || s.by.email : '';
     return h('div', { class: 'sg-banner is-view' },
       h('span', null, h('strong', null, `${who}さんの提案`), 'を重ねて表示しています（緑の枠が提案のある所。このあいだは書き換えられません）'),
-      s ? h('button', { class: 'btn small primary', onclick: () => approve(G.view.w, s, unitsOf(s)) }, 'すべて承認') : null,
-      s ? h('button', { class: 'btn small', onclick: () => reject(G.view.w, s, unitsOf(s)) }, 'すべて却下') : null,
+      s && S.d.work && canEdit(S.d.work) ? h('button', { class: 'btn small primary', onclick: () => approve(G.view.w, s, unitsOf(s)) }, 'すべて承認') : null,
+      s && S.d.work && canEdit(S.d.work) ? h('button', { class: 'btn small', onclick: () => reject(G.view.w, s, unitsOf(s)) }, 'すべて却下') : null,
       h('button', { class: 'btn small', onclick: stopView }, '表示をやめる'));
   }
   if (G.mode !== 'suggest') return null;
@@ -361,7 +363,9 @@ export function SuggestBanner() {
   return h('div', { class: 'sg-banner' },
     h('span', null, h('strong', null, '提案モード'), h('span', { class: 'sg-long' }, '：直しはすぐには反映されず、提案として残ります。承認されると反映されます')),
     did ? h('button', { class: 'btn small sg-long', onclick: () => editNote(did) }, G.notes[did] ? '一言を直す' : '一言を添える') : null,
-    h('button', { class: 'btn small', onclick: () => stopSuggest() }, '編集モードに戻る'));
+    S.d.work && onlySuggest(S.d.work)
+      ? (did ? h('a', { class: 'btn small', href: `#/w/${G.w}/print/d/${did}` }, '閲覧用の表示') : null)
+      : h('button', { class: 'btn small', onclick: () => stopSuggest() }, '編集モードに戻る'));
 }
 
 // 提案のある所に印を付けるか（稿のページの図解のカード）
@@ -511,7 +515,8 @@ export function SuggestBar(w, d) {
   const list = (S.d.suggestions || []).filter((s) => s.draftId === d && s.state === 'open' && (s.changes || []).length).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   if (!list.length) return null;
   const busy = G.mode === 'suggest';
-  const lock = busy ? { disabled: true, title: '編集モードに戻ると、承認・却下・表示ができます' } : {};
+  const judge = !!(S.d.work && canEdit(S.d.work)); // 承認・却下は編集できる人だけ
+  const lock = busy ? { disabled: true, title: judge ? '編集モードに戻ると、承認・却下・表示ができます' : '提案モードのあいだは、ほかの提案を重ねて表示できません' } : {};
   return h('details', { class: 'sg-bar', open: true },
     h('summary', null, h('strong', null, `提案 ${list.length}件`),
       h('span', { class: 'muted small' }, '　「重ねて表示」で稿のページに重ねて確かめ、承認すると反映されます')),
@@ -527,14 +532,14 @@ export function SuggestBar(w, d) {
           h('div', { class: 'mv-item-btns' },
             viewing ? h('button', { class: 'btn small', onclick: stopView }, '表示をやめる')
               : h('button', { class: 'btn small', ...lock, onclick: () => viewSuggestion(w, s) }, '重ねて表示'),
-            h('button', { class: 'btn small primary', ...lock, onclick: () => approve(w, s, units) }, 'すべて承認'),
-            h('button', { class: 'btn small', ...lock, onclick: () => reject(w, s, units) }, 'すべて却下'),
+            judge ? h('button', { class: 'btn small primary', ...lock, onclick: () => approve(w, s, units) }, 'すべて承認') : null,
+            judge ? h('button', { class: 'btn small', ...lock, onclick: () => reject(w, s, units) }, 'すべて却下') : null,
             mine ? h('button', { class: 'btn small', onclick: () => withdraw(w, s) }, '取り下げる') : null)),
         h('ul', { class: 'sg-units' }, units.map((u) => {
           const rows = [u.main, ...u.extra].flatMap(describe);
           return h('li', { key: u.key },
             h('div', { class: 'grow' }, rows.map((r, k) => h('div', { key: k, class: 'sg-row' }, h('div', { class: 'sg-title' }, r.title), r.body || null))),
-            units.length > 1 ? h('div', { class: 'sg-unit-btns' },
+            judge && units.length > 1 ? h('div', { class: 'sg-unit-btns' },
               h('button', { class: 'icon-btn', ...lock, title: busy ? lock.title : 'ここだけ承認', 'aria-label': 'ここだけ承認', onclick: () => approve(w, s, [u]) }, icon('check', 16)),
               h('button', { class: 'icon-btn', ...lock, title: busy ? lock.title : 'ここだけ却下', 'aria-label': 'ここだけ却下', onclick: () => reject(w, s, [u], true) }, icon('close', 16))) : null);
         })));

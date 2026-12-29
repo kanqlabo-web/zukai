@@ -143,8 +143,20 @@ export async function joinWork(w, key, email) {
   } catch (e) {
     if (e.code !== 'permission-denied') throw e;
   }
+  // 閲覧者（提案可）のリンク（viewers と suggesters の両方に入る）。だめなら閲覧者
+  try {
+    await F.updateDoc(r, { participants: F.arrayUnion(email), viewers: F.arrayUnion(email), suggesters: F.arrayUnion(email), lastJoin });
+    return 'suggester';
+  } catch (e) {
+    if (e.code !== 'permission-denied') throw e;
+  }
   await F.updateDoc(r, { participants: F.arrayUnion(email), viewers: F.arrayUnion(email), lastJoin });
   return 'viewer';
+}
+// 編集者として招待するリンクで参加する（閲覧者・閲覧者（提案可）で参加していた人は編集者になる）
+export async function joinInvite(w, key, email) {
+  await F.updateDoc(ref(`works/${w}`), { participants: F.arrayUnion(email), viewers: F.arrayRemove(email), suggesters: F.arrayRemove(email), lastJoin: { by: email, key, at: Date.now() } });
+  return 'editor';
 }
 
 export function watchDoc(path, cb, onErr) {

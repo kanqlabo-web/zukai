@@ -79,6 +79,7 @@ function onRoute() {
   const pw = r.name === 'join' ? null : (w || null);
   M.setPresence(pw, { view: r.name, d: d || ((r.name === 'print' || r.name === 'show') && r.params.kind === 'd' ? r.params.id : null), block: null, row: null, g: null, sel: null });
   if (r.name === 'join') { joinByLink(r.params); return; }
+  if (w && inviteInHash()) { joinByInvite(w, inviteInHash()); return; }
   if (w && r.name !== 'print' && r.name !== 'show') {
     // 参加していないライブラリーは読めない（その場合は「見つかりません」と表示）
     // リンク共有がオンなら、そのまま参加してから開き直す（ページの URL をそのまま送られてきた人）
@@ -141,6 +142,23 @@ function refreshShow(r, cached) {
 // 読めなかったとき（まだ参加していない）に1回だけ参加を試し、参加できたら同じページを開き直す。
 // 2.78.0 で付けていた ?k=… は要らなくなったので、アドレス欄からは外す（付いた URL も、そのまま使える）。
 const joinTried = new Set();
+// 編集者として招待するリンク（#/w/…?invite=合言葉）：開いたら編集者として参加し（閲覧者だった人も編集者に）、合言葉をアドレス欄から外して開き直す
+function inviteInHash() {
+  const m = /[?&]invite=([A-Za-z0-9]+)/.exec(location.hash);
+  return m ? m[1] : null;
+}
+async function joinByInvite(w, key) {
+  const hash = location.hash.replace(/([?&])invite=[A-Za-z0-9]+&?/, '$1').replace(/[?&]$/, '');
+  window.history.replaceState(window.history.state, '', location.href.split('#')[0] + hash);
+  try {
+    const before = await db.getQuiet(P.work(w));
+    const was = before && Array.isArray(before.participants) && before.participants.includes(S.user.email) && !(before.viewers || []).includes(S.user.email);
+    if (!was) { await db.joinInvite(w, key, S.user.email); toast('ライブラリーに編集者として参加しました'); }
+  } catch (e) {
+    toast('この招待リンクでは参加できませんでした。リンクが無効になっている可能性があります。共有した人に確認してください。', 'error', 8000);
+  }
+  S.route = {}; onRoute();
+}
 function keyInHash() {
   const m = /[?&]k=([A-Za-z0-9]+)/.exec(location.hash);
   return m ? m[1] : null;
@@ -159,7 +177,7 @@ function tryJoin(w) {
 async function joinThenOpen(w, key) {
   try {
     const role = await db.joinWork(w, key || '', S.user.email);
-    toast(role === 'viewer' ? 'ライブラリーに閲覧者として参加しました' : 'ライブラリーに参加しました');
+    toast(role === 'viewer' ? 'ライブラリーに閲覧者として参加しました' : role === 'suggester' ? 'ライブラリーに閲覧者（提案可）として参加しました' : 'ライブラリーに参加しました');
   } catch (e) { /* 参加できなければ、開き直して「見つかりません」を出す */ }
   if (S.route.params && S.route.params.w === w) { S.route = {}; onRoute(); }
 }
