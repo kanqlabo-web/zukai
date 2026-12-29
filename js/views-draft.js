@@ -18,7 +18,7 @@ import { importDocComments, commentReport } from './doccomments.js';
 import { docIdOf } from './gdrive.js';
 import { CHANGELOG_URL } from './version.js';
 import { canEdit, onlySuggest } from './access.js';
-import { ModeSwitch, SuggestBar, markedBlock, markedScript, suggesting, startSuggest, noteDiff, InlineDiff, editingNote, startNoteEdit } from './suggest.js';
+import { ModeSwitch, SuggestBar, markedBlock, markedScript, suggesting, startSuggest, noteDiff, InlineDiff, editingNote, startNoteEdit, liveLines, rememberBase } from './suggest.js';
 import { workIndex, duplicatePersons } from './cast.js';
 import { resolveAnchor } from './script.js';
 import { others, NameTags, ringStyle } from './presence.js';
@@ -872,7 +872,9 @@ function NoteEditor(w, d, b, it) {
   const autoNew = lines.map((ln) => !!(u && u.line(it.id, ln)));
   // 提案がある文章は、消す所を取り消し線、足す所を緑の文字で出す（押すと書き直せる。suggest.js）
   const df = noteDiff(w, b, it.id);
-  if (df && editingNote() !== it.id) {
+  // 自分の提案モードでは、書いているあいだも取り消し線と緑の文字のまま（Googleドキュメントと同じ）
+  const live = df && suggesting();
+  if (df && !live && editingNote() !== it.id) {
     return h('div', { key: 'sg-' + it.id, class: 'rich note-ed sg-inline', 'data-pkey': 'note:' + it.id, tabindex: 0, title: '押すと書き直せます',
       onclick: () => startNoteEdit(it.id), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); startNoteEdit(it.id); } } }, InlineDiff(df.from, df.to));
   }
@@ -880,8 +882,9 @@ function NoteEditor(w, d, b, it) {
   if (autofocus) queueMicrotask(() => { S.ui.focusItem = null; });
   return RichEdit({
     key: 'ne-' + it.id, cls: 'note-ed', autofocus, pkey: 'note:' + it.id, placeholder: '● 動き　☆ 意味　＊ ポイント　→ 補足',
-    sig: text + '|' + JSON.stringify(marks) + '|' + autoNew.join(''),
+    sig: text + '|' + JSON.stringify(marks) + '|' + autoNew.join('') + (live ? '|sg|' + df.from : ''),
     lines: () => {
+      if (live) return liveLines(text, marks, df.from);
       let pos = 0;
       return lines.map((ln, li) => {
         const st = pos; pos += ln.length + 1;
@@ -892,6 +895,7 @@ function NoteEditor(w, d, b, it) {
     },
     onChange: (nt, c, bg, bo) => {
       const nm = marksOf(c, bg, bo);
+      rememberBase(w, b);
       if (b.items && b.items[it.id]) { b.items[it.id].text = nt; b.items[it.id].marks = nm; }
       saveLater(blockPath(w, b), { [`items.${it.id}.text`]: nt, [`items.${it.id}.marks`]: nm });
       touch(w, d);

@@ -99,6 +99,8 @@ function readNodes(root) {
     }
     if (node.nodeType !== 1 && node.nodeType !== 11) return;
     if (node.nodeType === 1) {
+      // 提案で消す文字（取り消し線で見せるだけ。suggest.js）は、中身に数えない
+      if (node.dataset && node.dataset.ghost) return;
       if (node.dataset && node.dataset.c !== undefined) c = node.dataset.c || null;
       if (node.dataset && node.dataset.bg !== undefined) bg = node.dataset.bg || null;
       if (node.dataset && node.dataset.b !== undefined) b = node.dataset.b || null;
@@ -165,7 +167,7 @@ function offsetAt(el, node, off) {
   const walk = (x) => {
     if (x.nodeType === 3) { n += x.data.replace(/\u200b/g, '').length; return; }
     if (x.nodeType !== 1) return;
-    if (x.tagName === 'BR') return;
+    if (x.tagName === 'BR' || (x.dataset && x.dataset.ghost)) return;
     for (const c of x.childNodes) walk(c);
   };
   walk(inner);
@@ -190,7 +192,7 @@ export function pointAt(el, target) {
     const len = readNodes(L).length;
     if (target <= pos + len || li === lines.length - 1) {
       let rest = Math.max(0, Math.min(target - pos, len));
-      const tw = document.createTreeWalker(L, NodeFilter.SHOW_TEXT);
+      const tw = document.createTreeWalker(L, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && n.parentElement.closest('[data-ghost]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
       let t, lastT = null;
       while ((t = tw.nextNode())) {
         lastT = t;

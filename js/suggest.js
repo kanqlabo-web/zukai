@@ -20,6 +20,7 @@ import { icon } from './icons.js';
 import { confirmBox, ask } from './dialog.js';
 import { StageSVG } from './stage.js';
 import { workIndex } from './cast.js';
+import { attrsOf, runSpan } from './richtext.js';
 import { canEdit, onlySuggest } from './access.js';
 
 const KEY = 'zukai.suggest';
@@ -84,6 +85,7 @@ export async function startSuggest(w) {
         }
       }
     }
+    PRE.clear();
     overlay.start(w, { edits, base });
     for (const [p] of edits) G.saved.set(p, overlay.rev(p));
     overlay.onChange(() => { clearTimeout(G.timer); G.timer = setTimeout(saveSoon, 1200); });
@@ -105,6 +107,7 @@ export async function stopSuggest(quiet = false) {
   if (G.off) { G.off(); G.off = null; }
   overlay.onChange(null);
   overlay.stop();
+  PRE.clear();
   G.mode = 'edit';
   remember(null);
   if (!quiet) toast(n ? '編集モードに戻りました。提案は稿のページの「提案」に残っています' : '編集モードに戻りました');
@@ -400,8 +403,9 @@ export function noteDiff(w, b, itId) {
   const textOf = (doc) => { const it = doc && doc.items && doc.items[itId]; return it ? it.text || '' : ''; };
   const st = overlay.state();
   if (st.on && !st.ro) {
-    if (!overlay.has(path)) return null;
-    const from = textOf(overlay.base(path)), to = textOf(b);
+    const base = overlay.has(path) ? overlay.base(path) : PRE.get(path);
+    if (base === undefined) return null;
+    const from = textOf(base), to = textOf(b);
     return from !== to ? { from, to } : null;
   }
   for (const s of openHere(S.route.params.d)) {
@@ -415,6 +419,60 @@ export function noteDiff(w, b, itId) {
     }
   }
   return null;
+}
+// 提案モードで書いている欄の中身：今の文字（飾り付き）に、足した文字を緑、消した文字を取り消し線で差し込む
+// 消した文字は data-ghost（richtext.js が中身に数えない・カーソルが入らない）
+function charOps(a, b) {
+  const n = a.length, m = b.length;
+  if (n * m > 4000000) {
+    const [pre, del, ins] = charDiff(a, b);
+    return [...Array.from(pre, () => 'e'), ...Array.from(del, () => 'd'), ...Array.from(ins, () => 'i'), ...Array.from(a.slice(pre.length + del.length), () => 'e')];
+  }
+  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { ops.push('e'); i++; j++; }
+    // 消す文字を先に（取り消し線の文字のあとに、足した緑の文字が続く。Googleドキュメントと同じ）
+    else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) { ops.push('d'); i++; }
+    else { ops.push('i'); j++; }
+  }
+  return ops;
+}
+export function liveLines(text, marks, from) {
+  const ins = new Array(text.length).fill(false);
+  const ghosts = new Map();
+  let i = 0, j = 0;
+  for (const op of charOps(from, text)) {
+    if (op === 'e') { i++; j++; } else if (op === 'i') { ins[j++] = true; } else { ghosts.set(j, (ghosts.get(j) || '') + from[i++]); }
+  }
+  const at = attrsOf(text, marks);
+  const ghost = (p) => (ghosts.has(p) ? h('del', { class: 'sg-del sg-ghost', 'data-ghost': '1', contenteditable: 'false' }, ghosts.get(p).replace(/\n/g, ' ')) : null);
+  let pos = 0;
+  return text.split('\n').map((ln) => {
+    const st = pos, en = st + ln.length;
+    pos = en + 1;
+    const kids = [];
+    let k = st;
+    while (k < en) {
+      const g = ghost(k); if (g) kids.push(g);
+      let e = k + 1;
+      while (e < en && !ghosts.has(e) && at.c[e] === at.c[k] && at.bg[e] === at.bg[k] && (at.b[e] || null) === (at.b[k] || null) && ins[e] === ins[k]) e++;
+      kids.push(runSpan(text, { s: k, e, c: at.c[k] || null, bg: at.bg[k] || null, b: at.b[k] || null }, ins[k] ? { class: 'sg-ins-run' } : {}));
+      k = e;
+    }
+    const g = ghost(en); if (g) kids.push(g);
+    if (en === st) kids.push(h('br'));
+    return h('div', { class: 'rl' }, kids);
+  });
+}
+// 打ち始めてから下書き（overlay）に入るまで（保存は少し待ってから）のあいだも、前の文字と比べられるように控える
+const PRE = new Map();
+export function rememberBase(w, b) {
+  if (G.mode !== 'suggest') return;
+  const path = P.doc(w, 'blocks', b.id);
+  if (!overlay.has(path) && !PRE.has(path)) PRE.set(path, clone(b));
 }
 export function InlineDiff(from, to) {
   const out = [];

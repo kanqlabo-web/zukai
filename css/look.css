@@ -508,3 +508,6 @@ body.modal-open .sg-banner > span { min-width: 0; }
 .sg-card .sg-stage { width: 100%; }
 .cmt-side-col.mini > .sg-card:not(.on) { background: #e6f4ea; border-color: #34a853; }
 .cmt-side-col.mini > .sg-card:not(.on) > .cmt-bubble { color: #137333; }
+/* 提案モードで書いている欄：足した文字は緑（文字の色の飾りより優先）、消した文字は取り消し線 */
+.rich .sg-ins-run { color: #137333 !important; }
+.rich .sg-ghost { background: none; color: inherit; text-decoration: line-through; text-decoration-color: #137333; text-decoration-thickness: 2px; user-select: none; }
