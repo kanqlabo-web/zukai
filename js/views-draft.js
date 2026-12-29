@@ -873,13 +873,13 @@ function NoteEditor(w, d, b, it) {
   // 提案がある文章は、消す所を取り消し線、足す所を緑の文字で出す。書いているあいだもそのまま（Googleドキュメントと同じ。suggest.js）
   const df = noteDiff(w, b, it.id);
   // 提案を重ねて表示しているあいだは、書き換えられない
-  if (df && !df.plan) return h('div', { key: 'sg-' + it.id, class: 'rich note-ed sg-inline', 'data-pkey': 'note:' + it.id }, InlineDiff(df.from, df.to));
+  if (df && !df.plan) return h('div', { key: 'sg-' + it.id, class: 'rich note-ed sg-inline', 'data-pkey': 'note:' + it.id, style: { '--sg': df.color } }, InlineDiff(df.from, df.to));
   const own = suggesting();
   const autofocus = S.ui.focusItem === it.id;
   if (autofocus) queueMicrotask(() => { S.ui.focusItem = null; });
   return RichEdit({
     key: 'ne-' + it.id, cls: 'note-ed', autofocus, composeGreen: own, pkey: 'note:' + it.id, placeholder: '● 動き　☆ 意味　＊ ポイント　→ 補足',
-    sig: text + '|' + JSON.stringify(marks) + '|' + autoNew.join('') + (df ? '|sg|' + own + JSON.stringify([df.from, own ? '' : df.to]) : ''),
+    sig: text + '|' + JSON.stringify(marks) + '|' + autoNew.join('') + (df ? '|sg|' + own + JSON.stringify([df.from, own ? '' : df.to, df.color]) : ''),
     lines: () => {
       if (df) return liveLines(text, marks, df, own, (li) => (autoNew[li] ? ' auto-upd' : ''));
       let pos = 0;
@@ -1178,8 +1178,9 @@ function BlockCard(w, d, b, r, rowIndex, indexInRow, rows) {
     else { row = null; doc.push(v); }
   });
   doc.push(InsertSlot(w, d, b, items.length, rows, true));
+  const sgColor = markedBlock(w, b);
   return h('div', {
-    key: b.id, class: 'block' + (markedBlock(w, b) ? ' sg-mark' : '') + (b.cue ? '' : ' nocue') + (here.length ? ' has-pres' : '') + (active ? ' active' : ''), 'data-pblock': b.id, style: ringStyle(here),
+    key: b.id, class: 'block' + (sgColor ? ' sg-mark' : '') + (b.cue ? '' : ' nocue') + (here.length ? ' has-pres' : '') + (active ? ' active' : ''), 'data-pblock': b.id, style: sgColor ? { ...ringStyle(here), '--sg': sgColor } : ringStyle(here),
     onpointerdown: pick, onfocusin: pick,
   },
     NameTags(here, 'on-block'),

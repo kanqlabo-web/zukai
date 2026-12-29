@@ -18,7 +18,8 @@ import { MenuBar, openContextMenu, closeMenus, menuOpen, openMenu, MOD } from '.
 import { ask } from './dialog.js';
 import { previousShapes, minCostAssign, diagramSequence } from './assign.js';
 import { neighborDrafts, loadNeighbor, edgeDiagram } from './neighbors.js';
-import { setPresence, others, colorOf, sharePointer } from './presence.js';
+import { setPresence, others, sharePointer } from './presence.js';
+import { colorOf } from './people.js';
 import { EditorMovesSection, EditorMovesLayer } from './moves.js';
 import { clashesOf, ClashSection, ClashLayer } from './clash.js';
 import { betaOn } from './beta.js';

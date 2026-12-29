@@ -8,16 +8,10 @@ import { db, mode, newId } from './db.js';
 import { S, rerender, go } from './state.js';
 import { draftName } from './model.js';
 import { selectionIn, pointAt } from './richtext.js';
+import { colorOf } from './people.js';
 
 const TTL = 45000; // これより前に更新が止まった人は、もういないとみなす
 const BEAT = 15000;
-const COLORS = ['#e8710a', '#1a73e8', '#d93025', '#188038', '#a142f4', '#e52592', '#0f9d9d', '#b06000'];
-
-export function colorOf(email) {
-  let x = 0;
-  for (const c of String(email || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  return COLORS[x % COLORS.length];
-}
 const docPath = (w, email) => `works/${w}/presence/${String(email).replace(/\//g, '_')}`;
 
 let curW = null;

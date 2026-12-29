@@ -16,6 +16,7 @@ import { buildRows } from './script.js';
 import { confirmBox } from './dialog.js';
 import { openContextMenu, MOD } from './menubar.js';
 import { sideCards, sideCount } from './suggest.js';
+import { Avatar } from './people.js';
 
 // 画面の状態（ページを移ると閉じる）
 // 右のコメントを小さく（丸い印だけに）出すか。見る人ごとに覚えておく
@@ -380,10 +381,6 @@ function quoteOf(c) {
   }
   return at.q || '';
 }
-function Avatar(by) {
-  const n = (by && by.name) || '?';
-  return h('span', { class: 'cmt-av', 'aria-hidden': 'true' }, n.slice(0, 1));
-}
 function Who(by, ts, edited) {
   return h('div', { class: 'cmt-who' }, Avatar(by),
     h('div', { class: 'cmt-who-text' },
@@ -426,7 +423,7 @@ function Card(c) {
     key: c.id, 'data-cid': c.id, class: 'cmt-card' + (on ? ' on' : '') + (c.done ? ' done' : ''),
     onclick: (e) => { if (e.target.closest('button, textarea, details, a')) return; if (!on) goTo(c); },
   },
-    h('span', { class: 'cmt-bubble', 'aria-hidden': 'true' }, icon('comment', 13), replies.length ? String(replies.length + 1) : ''),
+    h('span', { class: 'cmt-bubble', 'aria-hidden': 'true' }, Avatar(c.by), replies.length ? h('span', { class: 'cmt-n' }, String(replies.length + 1)) : null),
     h('div', { class: 'cmt-quote' + (lost ? ' lost' : '') }, lost ? '元の文字は削除されたか、書き換えられました：' + preview(quoteOf(c), 40) : preview(quoteOf(c))),
     c.done ? h('div', { class: 'cmt-resolved' }, `${(c.doneBy && c.doneBy.name) || ''}さんが解決にしました`) : null,
     body(c.by, c.ts, c.edited, c.text, null),

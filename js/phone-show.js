@@ -7,6 +7,7 @@ import { S, rerender, toast, fmtTime, compressImage, pickFile } from './state.js
 import { P, createImage } from './model.js';
 import { canEdit } from './access.js';
 import { icon } from './icons.js';
+import { Avatar } from './people.js';
 import { PHONE } from './device.js';
 import { ShowMeSelect } from './moves.js';
 
@@ -149,7 +150,7 @@ export function PhoneSheets(data, t, s, nextOff) {
 function Card(c, edit) {
   const at = c.at || {};
   const replies = Object.entries(c.replies || {}).map(([id, r]) => ({ id, ...r })).sort((a, b) => (a.ts || 0) - (b.ts || 0));
-  const who = (by, ts) => h('div', { class: 'ph-who' }, h('b', null, (by && by.name) || '（名前なし）'), h('span', { class: 'muted small' }, fmtTime(ts)));
+  const who = (by, ts) => h('div', { class: 'ph-who' }, Avatar(by), h('b', null, (by && by.name) || '（名前なし）'), h('span', { class: 'muted small' }, fmtTime(ts)));
   return h('div', { key: c.id, class: 'ph-cmt' },
     who(c.by, c.ts),
     at.q && (at.k === 'script' || at.k === 'note') ? h('div', { class: 'ph-quote' }, preview(at.q, 60)) : null,

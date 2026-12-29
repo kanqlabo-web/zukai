@@ -70,10 +70,17 @@ export async function saveMyProfile(user) {
   try { await db.setQuiet('profiles/' + user.email, { name: user.name || '', photo: user.photo || '', at: Date.now() }); } catch (e) { /* 表示用なので失敗しても続ける */ }
 }
 export function profileName(email, onLoad) {
+  return profileOf(email, onLoad).name;
+}
+// 名前とアカウントの写真。まだ読んでいなければ空で返し、読めたら onLoad を呼ぶ
+export function profileOf(email, onLoad) {
   if (email in profileCache) return profileCache[email];
-  profileCache[email] = '';
-  db.getQuiet('profiles/' + email).then((p) => { profileCache[email] = (p && p.name) || ''; if (p && p.name && onLoad) onLoad(); }).catch(() => {});
-  return '';
+  profileCache[email] = { name: '', photo: '' };
+  db.getQuiet('profiles/' + email).then((p) => {
+    profileCache[email] = { name: (p && p.name) || '', photo: (p && p.photo) || '' };
+    if (p && (p.name || p.photo) && onLoad) onLoad();
+  }).catch(() => {});
+  return profileCache[email];
 }
 
 // ---------- Googleグループのメンバーを読む ----------

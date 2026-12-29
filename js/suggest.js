@@ -22,6 +22,7 @@ import { StageSVG } from './stage.js';
 import { workIndex } from './cast.js';
 import { attrsOf, marksOf, runSpan, shiftMarks } from './richtext.js';
 import { canEdit, onlySuggest } from './access.js';
+import { Avatar, colorBy, myColor } from './people.js';
 
 const KEY = 'zukai.suggest';
 const META = ['updatedAt', 'updatedBy'];
@@ -390,23 +391,26 @@ function touchedPaths() {
   if (st.on && !st.ro) {
     // 最終更新の記録（updatedAt など）だけの書き換えは、提案に数えない
     const real = (e) => e.del || e.set || Object.keys(e.patch).some((k) => !META.includes(k.split('.')[0]));
-    return new Set([...overlay.edits()].filter(([, e]) => real(e)).map(([p]) => p));
+    return new Map([...overlay.edits()].filter(([, e]) => real(e)).map(([p]) => [p, myColor()]));
   }
   const d = S.route && S.route.params && S.route.params.d;
-  const out = new Set();
-  for (const s of openHere(d)) for (const c of s.changes || []) out.add(c.path);
+  const out = new Map(); // 文書 → 提案した人の色（何人もいるときは先の人）
+  for (const s of openHere(d)) for (const c of s.changes || []) if (!out.has(c.path)) out.set(c.path, colorBy(s.by));
   return out;
 }
 const openHere = (d) => (S.d.suggestions || []).filter((s) => s.draftId === d && s.state === 'open' && (s.changes || []).length && (!G.view || G.view.id === s.id));
+// 印を付けるなら、提案した人の色を返す
 export function markedBlock(w, b) {
   const t = touchedPaths();
-  if (t.has(P.doc(w, 'blocks', b.id))) return true;
+  const own = t.get(P.doc(w, 'blocks', b.id));
+  if (own) return own;
   for (const it of Object.values(b.items || {})) {
-    if (it && it.refId && (t.has(P.doc(w, 'diagrams', it.refId)) || t.has(P.doc(w, 'images', it.refId)))) return true;
+    const c = it && it.refId && (t.get(P.doc(w, 'diagrams', it.refId)) || t.get(P.doc(w, 'images', it.refId)));
+    if (c) return c;
   }
-  return false;
+  return '';
 }
-export function markedScript(w, d) { return touchedPaths().has(P.doc(w, 'drafts', d)); }
+export function markedScript(w, d) { return touchedPaths().get(P.doc(w, 'drafts', d)) || ''; }
 
 // ---------- 本文の中に出す（Googleドキュメントと同じく、消す所は取り消し線、足す所は緑の文字） ----------
 // 図解の文章（items の text）の、提案の前と後。なければ null
@@ -418,7 +422,7 @@ export function noteDiff(w, b, itId) {
     const base = overlay.has(path) ? overlay.base(path) : PRE.get(path);
     if (base === undefined) return null;
     const from = textOf(base), to = textOf(b);
-    return from !== to ? { from, to, plan: planOf(to, from, to, true) } : null;
+    return from !== to ? { from, to, plan: planOf(to, from, to, true), color: myColor() } : null;
   }
   for (const s of openHere(S.route.params.d)) {
     for (const c of s.changes || []) {
@@ -428,7 +432,7 @@ export function noteDiff(w, b, itId) {
       else if (c.op === 'set') { from = c.existed ? textOf(b) : ''; to = textOf(c.data); }
       else { from = textOf(b); to = ''; }
       // 編集モードで直しているときは、今の文字（ほかの人が書き直したあと）に提案を重ねる
-      if (from !== to) return { from, to, plan: st.on ? null : planOf(from, to, textOf(b)) };
+      if (from !== to) return { from, to, plan: st.on ? null : planOf(from, to, textOf(b)), color: colorBy(s.by) };
     }
   }
   return null;
@@ -523,7 +527,7 @@ export function liveLines(text, marks, df, own, lineCls) {
     }
     ghost(en, kids);
     if (en === st) kids.push(h('br'));
-    return h('div', { class: 'rl' + (lineCls ? lineCls(li) : '') }, kids);
+    return h('div', { class: 'rl' + (lineCls ? lineCls(li) : ''), style: { '--sg': df.color } }, kids);
   });
 }
 // 打ち始めてから下書き（overlay）に入るまで（保存は少し待ってから）のあいだも、前の文字と比べられるように控える
@@ -570,7 +574,7 @@ function unitAt(s, u) {
 }
 function Who(by, ts) {
   const n = (by && (by.name || by.email)) || '名前なし';
-  return h('div', { class: 'cmt-who' }, h('span', { class: 'cmt-av', 'aria-hidden': 'true' }, n.slice(0, 1)),
+  return h('div', { class: 'cmt-who' }, Avatar(by),
     h('div', { class: 'cmt-who-text' }, h('span', { class: 'cmt-name' }, n), h('span', { class: 'cmt-time' }, fmtTime(ts))));
 }
 // 自分の提案のうち、このまとまりだけ取り消す
@@ -585,6 +589,8 @@ async function withdrawUnit(w, s, u) {
 }
 const CHECK = () => h('svg', { class: 'ico', viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, h('path', { d: 'M5 12.5l4.5 4.5L19 7.5' }));
 export function sideCards() {
+  // 変換中の文字（::highlight）は、ページ全体の変数から自分の色をもらう
+  document.documentElement.style.setProperty('--sg-me', myColor());
   if (!S.route || S.route.name !== 'draft' || !S.d.work) return [];
   const w = S.route.params.w, d = S.route.params.d;
   const judge = canEdit(S.d.work) && G.mode !== 'suggest';
@@ -594,8 +600,8 @@ export function sideCards() {
     for (const u of unitsOf(s)) {
       const id = `sg:${s.id}:${u.key}`;
       const rows = [u.main, ...u.extra].flatMap((c) => describe(c, true));
-      const node = h('div', { key: id, 'data-cid': id, class: 'cmt-card sg-card' },
-        h('span', { class: 'cmt-bubble', 'aria-hidden': 'true' }, icon('pencil', 13)),
+      const node = h('div', { key: id, 'data-cid': id, class: 'cmt-card sg-card', style: { '--sg': colorBy(s.by) } },
+        h('span', { class: 'cmt-bubble', 'aria-hidden': 'true' }, Avatar(s.by), h('span', { class: 'cmt-n' }, icon('pencil', 9))),
         h('div', { class: 'cmt-msg-head' }, Who(s.by, s.updatedAt || s.ts),
           judge ? h('button', { class: 'icon-btn sg-ok', title: '提案を承認', 'aria-label': '提案を承認', onclick: (e) => { e.stopPropagation(); approve(w, s, [u]); } }, CHECK()) : null,
           judge || mine ? h('button', { class: 'icon-btn sg-ng', title: mine && !judge ? '提案を取り消す' : '提案を却下', 'aria-label': mine && !judge ? '提案を取り消す' : '提案を却下', onclick: (e) => { e.stopPropagation(); if (mine && !judge) withdrawUnit(w, s, u); else reject(w, s, [u], true); } }, icon('close', 18)) : null),

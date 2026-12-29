@@ -452,7 +452,7 @@
 .sg-banner.is-view { background: #fef7e0; border-color: #f6d88a; color: #5f4300; }
 /* 図の編集を開いているあいだは、下に小さく出す */
 body.modal-open .sg-banner { position: fixed; top: auto; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 70; border: 1px solid #a8dab5; border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .15); max-width: calc(100% - 24px); }
-.block.sg-mark { outline: 2px solid #34a853; outline-offset: 2px; }
+.block.sg-mark { outline: 2px solid var(--sg, #34a853); outline-offset: 2px; }
 .sg-note { background: #e6f4ea; border-radius: 6px; padding: 4px 10px; margin: 6px 0; color: #0d5323; }
 .sg-bar { background: #f3faf5; border: 1px solid #a8dab5; border-radius: var(--radius); padding: 8px 14px; margin: 12px 0; }
 .sg-bar > summary { cursor: pointer; }
@@ -494,9 +494,11 @@ body.modal-open .sg-banner > span { min-width: 0; }
 }
 /* 本文の中の提案（Googleドキュメントと同じく、消す所は取り消し線、足す所は緑の文字） */
 .sg-inline { white-space: pre-wrap; cursor: text; }
-.sg-inline .sg-del { background: none; color: inherit; text-decoration: line-through; text-decoration-color: #137333; text-decoration-thickness: 2px; }
-.sg-inline .sg-ins { background: none; color: #137333; text-decoration: none; }
+.sg-inline .sg-del { background: none; color: inherit; text-decoration: line-through; text-decoration-color: var(--sg, #137333); text-decoration-thickness: 2px; }
+.sg-inline .sg-ins { background: none; color: var(--sg, #137333); text-decoration: none; }
 /* 右のカード */
+.sg-card .sg-ins { background: none; color: var(--sg, #137333); }
+.sg-sum i { color: var(--sg, inherit); }
 .sg-card .cmt-msg-head { display: flex; align-items: flex-start; gap: 2px; }
 .sg-card .cmt-who { flex: 1; min-width: 0; }
 .sg-card .sg-ok { color: #1a73e8; }
@@ -506,13 +508,19 @@ body.modal-open .sg-banner > span { min-width: 0; }
 .sg-sum i { font-style: italic; }
 .sg-card .sg-thumbs { flex-direction: column; gap: 4px; }
 .sg-card .sg-stage { width: 100%; }
-.cmt-side-col.mini > .sg-card:not(.on) { background: #e6f4ea; border-color: #34a853; }
-.cmt-side-col.mini > .sg-card:not(.on) > .cmt-bubble { color: #137333; }
 /* 提案モードで書いている欄：足した文字は緑（文字の色の飾りより優先）、消した文字は取り消し線 */
-.rich .sg-ins-run { color: #137333 !important; }
-.rich .sg-ghost { background: none; color: inherit; text-decoration: line-through; text-decoration-color: #137333; text-decoration-thickness: 2px; user-select: none; }
+.rich .sg-ins-run { color: var(--sg, #137333) !important; }
+.rich .sg-ghost { background: none; color: inherit; text-decoration: line-through; text-decoration-color: var(--sg, #137333); text-decoration-thickness: 2px; user-select: none; }
 /* 編集モードで、提案のある文章：消す所は取り消し線（欄の文字のまま）、足す所は緑（見せるだけ） */
-.rich .sg-del-run { text-decoration: line-through; text-decoration-color: #137333; text-decoration-thickness: 2px; }
-.rich .sg-ghost-ins { background: none; color: #137333; text-decoration: none; user-select: none; }
-::highlight(zukai-sg-comp) { color: #137333; }
+.rich .sg-del-run { text-decoration: line-through; text-decoration-color: var(--sg, #137333); text-decoration-thickness: 2px; }
+.rich .sg-ghost-ins { background: none; color: var(--sg, #137333); text-decoration: none; user-select: none; }
+::highlight(zukai-sg-comp) { color: var(--sg-me, #137333); }
 .rich [data-ghost] { white-space: pre-wrap; }
+/* 人のアイコン：アカウントの写真（なければ人ごとの色の丸に頭文字。people.js） */
+.cmt-av { position: relative; overflow: hidden; }
+.cmt-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* 余白が狭いときの印も、書いた人のアイコンにする（件数・鉛筆は右下に小さく） */
+.cmt-side-col.mini > .cmt-card:not(.on) { background: #fff; border: 0; border-radius: 50%; box-shadow: 0 1px 3px rgba(60, 64, 67, .4); }
+.cmt-side-col.mini > .cmt-card:not(.on) > .cmt-bubble { position: relative; }
+.cmt-side-col.mini .cmt-bubble .cmt-av { width: 28px; height: 28px; font-size: 13px; }
+.cmt-n { position: absolute; right: -5px; bottom: -4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: #fff; color: #3c4043; box-shadow: 0 0 0 1px #c4c7c5; font-size: 10px; line-height: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
