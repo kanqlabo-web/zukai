@@ -98,7 +98,10 @@ function onRoute() {
     watch('diagrams', (cb) => db.watchList(P.col(w, 'diagrams'), ['draftId', d], cb, () => { S.d.work = null; rerender(); }));
     watch('images', (cb) => db.watchList(P.col(w, 'images'), ['draftId', d], cb, () => { S.d.work = null; rerender(); }));
     watch('comments', (cb) => db.watchList(P.col(w, 'comments'), ['draftId', d], cb, () => {}));
+    watch('suggestions', (cb) => db.watchList(P.col(w, 'suggestions'), ['state', 'open'], cb, () => {}));
   }
+  // 提案モード（suggest.js）：別のライブラリーに移ったら終える。再読み込みのあとは続きから
+  if (M.suggestRoute) M.suggestRoute(r);
   if (r.name === 'print' || r.name === 'show') {
     S.d.print = null; S.d.printError = null;
     // 「書き出す」から来たとき（#…?export）は、すぐに書き出しの画面を出す
@@ -322,7 +325,7 @@ function PageView() {
   else if (r.name === 'cast') page = M.CastView();
   else if (r.name === 'people') page = M.ShareView();
   else if (r.name === 'draft') page = M.DraftView();
-  return [Header(), page, r.name === 'draft' ? M.SelectionBar() : null, r.name === 'draft' ? M.CommentsPanel() : null, r.name === 'work' ? M.WorkCommentsPanel(!!(S.d.work && canEditWork(S.d.work))) : null];
+  return [Header(), M.SuggestBanner ? M.SuggestBanner() : null, page, r.name === 'draft' ? M.SelectionBar() : null, r.name === 'draft' ? M.CommentsPanel() : null, r.name === 'work' ? M.WorkCommentsPanel(!!(S.d.work && canEditWork(S.d.work))) : null];
 }
 
 function renderPage() {

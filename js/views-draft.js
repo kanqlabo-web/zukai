@@ -18,6 +18,7 @@ import { importDocComments, commentReport } from './doccomments.js';
 import { docIdOf } from './gdrive.js';
 import { CHANGELOG_URL } from './version.js';
 import { canEdit } from './access.js';
+import { ModeSwitch, SuggestBar, markedBlock, markedScript } from './suggest.js';
 import { workIndex, duplicatePersons } from './cast.js';
 import { resolveAnchor } from './script.js';
 import { others, NameTags, ringStyle } from './presence.js';
@@ -1171,7 +1172,7 @@ function BlockCard(w, d, b, r, rowIndex, indexInRow, rows) {
   });
   doc.push(InsertSlot(w, d, b, items.length, rows, true));
   return h('div', {
-    key: b.id, class: 'block' + (b.cue ? '' : ' nocue') + (here.length ? ' has-pres' : '') + (active ? ' active' : ''), 'data-pblock': b.id, style: ringStyle(here),
+    key: b.id, class: 'block' + (markedBlock(w, b) ? ' sg-mark' : '') + (b.cue ? '' : ' nocue') + (here.length ? ' has-pres' : '') + (active ? ' active' : ''), 'data-pblock': b.id, style: ringStyle(here),
     onpointerdown: pick, onfocusin: pick,
   },
     NameTags(here, 'on-block'),
@@ -1516,6 +1517,7 @@ export function DraftView() {
         h('h1', { class: 'sheet-name' }, draftTitle(work, ep, track, draft)),
         MenuBar('doc', docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }), rerender)),
       h('div', { class: 'actions' },
+        ModeSwitch(w),
         CommentsButton(),
         DraftPicker({ drafts: siblings, cur: d, edit: true, canNew: !empty, onPick: (id) => go(`#/w/${w}/d/${id}`), onNew: () => newDraftFlow(w, draft, siblings) }),
         h('button', { class: 'btn', onclick: () => { S.ui.scriptEdit = { value: text, base: text }; rerender(); } }, text ? 'テマ友を編集' : 'テマ友を貼り付け'),
@@ -1526,6 +1528,8 @@ export function DraftView() {
           h('div', { class: 'menu' },
             draft.updMark ? h('button', { class: 'linklike', onclick: (e) => { e.target.closest('details').open = false; db.update(draftPath, { updShow: draft.updShow === false }); } }, draft.updShow === false ? '更新箇所を青字にする' : '更新箇所を青字にしない') : null,
             h('button', { class: 'linklike danger', onclick: (e) => { e.target.closest('details').open = false; removeDraft(w, draft, track, siblings); } }, 'この稿を削除'))))),
+    SuggestBar(w, d),
+    markedScript(w, d) ? h('div', { class: 'small sg-note' }, 'テマ友・図解っ子などにも、提案の直しがあります（「提案」の欄で確かめられます）。') : null,
     DraftMovesBar(w, d, draft, (gid) => openEditor(w, gid), (m, base) => figFromMove(w, d, m, base)),
     !isLatest ? h('div', { class: 'note' }, `これは古い稿（${draftName(draft)}）です。編集すると、この稿が書き換わります。`) : null,
     showUpdates(draft) ? h('div', { class: 'small upd-note' }, '青字は前の稿から変えたところです（書き出しでも青字。右上の「…」でやめられます）。') : null,
