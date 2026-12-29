@@ -518,6 +518,7 @@ body.modal-open .sg-banner > span { min-width: 0; }
 .rich [data-ghost] { white-space: pre-wrap; }
 /* 人のアイコン：アカウントの写真（なければ人ごとの色の丸に頭文字。people.js） */
 .cmt-av { position: relative; overflow: hidden; }
+.cmt-av.has-photo { box-shadow: 0 0 0 2px var(--who); }
 .cmt-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* 余白が狭いときの印も、書いた人のアイコンにする（件数・鉛筆は右下に小さく） */
 .cmt-side-col.mini > .cmt-card:not(.on) { background: #fff; border: 0; border-radius: 50%; box-shadow: 0 1px 3px rgba(60, 64, 67, .4); }
