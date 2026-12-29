@@ -193,11 +193,16 @@ export function pointAt(el, target) {
     if (target <= pos + len || li === lines.length - 1) {
       let rest = Math.max(0, Math.min(target - pos, len));
       const tw = document.createTreeWalker(L, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && n.parentElement.closest('[data-ghost]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
-      let t, lastT = null;
-      while ((t = tw.nextNode())) {
+      // data-anchor：提案で消した文字のすぐあとの、カーソルの置き場（幅のない文字だけの span）。同じ位置ならこちらに置く
+      const anchor = (n) => !!(n && n.parentElement && n.parentElement.hasAttribute('data-anchor'));
+      let t = tw.nextNode(), lastT = null;
+      while (t) {
         lastT = t;
-        if (rest <= t.data.length) return [t, rest];
-        rest -= t.data.length;
+        const next = tw.nextNode();
+        if (anchor(t)) { if (rest === 0) return [t, t.data.length]; }
+        else if (rest < t.data.length || (rest === t.data.length && !anchor(next))) return [t, rest];
+        else rest -= t.data.length;
+        t = next;
       }
       return lastT ? [lastT, lastT.data.length] : [L, 0];
     }
@@ -256,12 +261,37 @@ function paintModel(el, text, c, bg, b, sel) {
   setSelectionIn(el, sel[0], sel[1]);
 }
 
+// 提案モードで、日本語を変換しているあいだの文字も緑にする（変換中は描き直せないので、CSS Custom Highlight で塗る）
+function paintComposing(el, data) {
+  if (!window.CSS || !CSS.highlights || typeof Highlight === 'undefined') return;
+  if (!data || !el._rt.composeGreen || el._compAt == null) { CSS.highlights.delete('zukai-sg-comp'); return; }
+  const r = document.createRange();
+  try { r.setStart(...pointAt(el, el._compAt)); r.setEnd(...pointAt(el, el._compAt + data.length)); } catch (e) { return; }
+  CSS.highlights.set('zukai-sg-comp', new Highlight(r));
+}
+
 function setup(el) {
   if (el._rtSetup) return;
   el._rtSetup = true;
-  el.addEventListener('compositionstart', () => { el._composing = true; });
-  el.addEventListener('compositionend', () => { el._composing = false; changed(el); });
-  el.addEventListener('input', (e) => { if (el._composing || e.isComposing) return; changed(el); });
+  el.addEventListener('compositionstart', () => { el._composing = true; const sel = selectionIn(el); el._compAt = sel ? sel[0] : null; });
+  el.addEventListener('compositionend', () => { el._composing = false; paintComposing(el, null); changed(el); });
+  el.addEventListener('input', (e) => { if (el._composing || e.isComposing) { paintComposing(el, e.data); return; } changed(el); });
+  // 提案の文字（data-ghost）のとなりで消すとき：ブラウザに任せると、見せているだけの文字のほうが消えてしまうので、自分で1文字消す
+  el.addEventListener('beforeinput', (e) => {
+    const back = e.inputType === 'deleteContentBackward';
+    if ((!back && e.inputType !== 'deleteContentForward') || el._composing || e.isComposing || !e.cancelable || !el.querySelector('[data-ghost]')) return;
+    const sel = selectionIn(el);
+    if (!sel) return;
+    e.preventDefault();
+    let [a, b] = sel;
+    if (a === b) {
+      const t = readEditor(el).text;
+      const ch = back ? Array.from(t.slice(0, a)).pop() : Array.from(t.slice(a))[0];
+      if (!ch) return;
+      if (back) a -= ch.length; else b += ch.length;
+    }
+    insertPlain(el, '', [a, b]);
+  });
   el.addEventListener('focus', () => { lastEditor = el; });
   el.addEventListener('keyup', () => { lastEditor = el; });
   el.addEventListener('mouseup', () => { lastEditor = el; });
@@ -282,8 +312,8 @@ function setup(el) {
   });
 }
 // 選んでいるところを、飾りなしの文字で置きかえる（改行・貼り付け）
-function insertPlain(el, str) {
-  const sel = selectionIn(el);
+function insertPlain(el, str, range) {
+  const sel = range || selectionIn(el);
   if (!sel) return;
   const m = readEditor(el);
   const [a, b] = sel;

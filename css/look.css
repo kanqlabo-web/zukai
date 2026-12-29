@@ -511,3 +511,8 @@ body.modal-open .sg-banner > span { min-width: 0; }
 /* 提案モードで書いている欄：足した文字は緑（文字の色の飾りより優先）、消した文字は取り消し線 */
 .rich .sg-ins-run { color: #137333 !important; }
 .rich .sg-ghost { background: none; color: inherit; text-decoration: line-through; text-decoration-color: #137333; text-decoration-thickness: 2px; user-select: none; }
+/* 編集モードで、提案のある文章：消す所は取り消し線（欄の文字のまま）、足す所は緑（見せるだけ） */
+.rich .sg-del-run { text-decoration: line-through; text-decoration-color: #137333; text-decoration-thickness: 2px; }
+.rich .sg-ghost-ins { background: none; color: #137333; text-decoration: none; user-select: none; }
+::highlight(zukai-sg-comp) { color: #137333; }
+.rich [data-ghost] { white-space: pre-wrap; }

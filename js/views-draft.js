@@ -18,7 +18,7 @@ import { importDocComments, commentReport } from './doccomments.js';
 import { docIdOf } from './gdrive.js';
 import { CHANGELOG_URL } from './version.js';
 import { canEdit, onlySuggest } from './access.js';
-import { ModeSwitch, SuggestBar, markedBlock, markedScript, suggesting, startSuggest, noteDiff, InlineDiff, editingNote, startNoteEdit, liveLines, rememberBase } from './suggest.js';
+import { ModeSwitch, SuggestBar, markedBlock, markedScript, suggesting, startSuggest, noteDiff, InlineDiff, liveLines, rememberBase } from './suggest.js';
 import { workIndex, duplicatePersons } from './cast.js';
 import { resolveAnchor } from './script.js';
 import { others, NameTags, ringStyle } from './presence.js';
@@ -870,21 +870,18 @@ function NoteEditor(w, d, b, it) {
   const at = attrsOf(text, marks);
   const lines = text.split('\n');
   const autoNew = lines.map((ln) => !!(u && u.line(it.id, ln)));
-  // 提案がある文章は、消す所を取り消し線、足す所を緑の文字で出す（押すと書き直せる。suggest.js）
+  // 提案がある文章は、消す所を取り消し線、足す所を緑の文字で出す。書いているあいだもそのまま（Googleドキュメントと同じ。suggest.js）
   const df = noteDiff(w, b, it.id);
-  // 自分の提案モードでは、書いているあいだも取り消し線と緑の文字のまま（Googleドキュメントと同じ）
-  const live = df && suggesting();
-  if (df && !live && editingNote() !== it.id) {
-    return h('div', { key: 'sg-' + it.id, class: 'rich note-ed sg-inline', 'data-pkey': 'note:' + it.id, tabindex: 0, title: '押すと書き直せます',
-      onclick: () => startNoteEdit(it.id), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); startNoteEdit(it.id); } } }, InlineDiff(df.from, df.to));
-  }
+  // 提案を重ねて表示しているあいだは、書き換えられない
+  if (df && !df.plan) return h('div', { key: 'sg-' + it.id, class: 'rich note-ed sg-inline', 'data-pkey': 'note:' + it.id }, InlineDiff(df.from, df.to));
+  const own = suggesting();
   const autofocus = S.ui.focusItem === it.id;
   if (autofocus) queueMicrotask(() => { S.ui.focusItem = null; });
   return RichEdit({
-    key: 'ne-' + it.id, cls: 'note-ed', autofocus, pkey: 'note:' + it.id, placeholder: '● 動き　☆ 意味　＊ ポイント　→ 補足',
-    sig: text + '|' + JSON.stringify(marks) + '|' + autoNew.join('') + (live ? '|sg|' + df.from : ''),
+    key: 'ne-' + it.id, cls: 'note-ed', autofocus, composeGreen: own, pkey: 'note:' + it.id, placeholder: '● 動き　☆ 意味　＊ ポイント　→ 補足',
+    sig: text + '|' + JSON.stringify(marks) + '|' + autoNew.join('') + (df ? '|sg|' + own + JSON.stringify([df.from, own ? '' : df.to]) : ''),
     lines: () => {
-      if (live) return liveLines(text, marks, df.from);
+      if (df) return liveLines(text, marks, df, own, (li) => (autoNew[li] ? ' auto-upd' : ''));
       let pos = 0;
       return lines.map((ln, li) => {
         const st = pos; pos += ln.length + 1;

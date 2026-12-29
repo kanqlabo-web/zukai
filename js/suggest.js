@@ -20,7 +20,7 @@ import { icon } from './icons.js';
 import { confirmBox, ask } from './dialog.js';
 import { StageSVG } from './stage.js';
 import { workIndex } from './cast.js';
-import { attrsOf, runSpan } from './richtext.js';
+import { attrsOf, marksOf, runSpan, shiftMarks } from './richtext.js';
 import { canEdit, onlySuggest } from './access.js';
 
 const KEY = 'zukai.suggest';
@@ -289,13 +289,25 @@ export async function approve(w, s, units) {
       continue;
     }
     if (!cur) { gone.push(c); continue; }
-    const patch = {};
+    const patch = {}, merged = {};
+    // 図解の文章は、提案のあとに書き直されていても、その書き直しを残して提案の直しだけを足し引きする
     for (const f of c.fields || []) {
+      const m = colName(c.path) === 'blocks' && /^(items\.[^.]+)\.text$/.exec(f.k);
+      const now = m && getDeep(cur, f.k);
+      if (!m || f.del || typeof now !== 'string' || typeof f.b !== 'string' || typeof f.v !== 'string' || now === f.b || now === f.v) continue;
+      const mk = (c.fields || []).find((x) => x.k === m[1] + '.marks');
+      const curMarks = getDeep(cur, m[1] + '.marks') || [];
+      const r = mergeNote(f.b, f.v, mk ? mk.v || [] : shiftMarks(now, f.v, curMarks), now, curMarks);
+      merged[f.k] = r.text; merged[m[1] + '.marks'] = r.marks;
+    }
+    for (const f of c.fields || []) {
+      if (f.k in merged) continue;
       const now = getDeep(cur, f.k);
       const want = f.del ? undefined : f.v;
       if (!same(now === undefined ? null : now, f.b) && !same(now, want)) clash.push(c);
       patch[f.k] = f.del ? DEL : f.v;
     }
+    Object.assign(patch, merged);
     if (colName(c.path) === 'drafts') Object.assign(patch, { updatedAt: Date.now(), updatedBy: (S.user && S.user.name) || '' });
     ops.push({ op: 'update', path: c.path, data: patch });
   }
@@ -406,7 +418,7 @@ export function noteDiff(w, b, itId) {
     const base = overlay.has(path) ? overlay.base(path) : PRE.get(path);
     if (base === undefined) return null;
     const from = textOf(base), to = textOf(b);
-    return from !== to ? { from, to } : null;
+    return from !== to ? { from, to, plan: planOf(to, from, to, true) } : null;
   }
   for (const s of openHere(S.route.params.d)) {
     for (const c of s.changes || []) {
@@ -415,56 +427,103 @@ export function noteDiff(w, b, itId) {
       if (c.op === 'update') { from = textOf(withFields(b, c.fields, 'b')); to = textOf(withFields(b, c.fields, 'v')); }
       else if (c.op === 'set') { from = c.existed ? textOf(b) : ''; to = textOf(c.data); }
       else { from = textOf(b); to = ''; }
-      if (from !== to) return { from, to };
+      // 編集モードで直しているときは、今の文字（ほかの人が書き直したあと）に提案を重ねる
+      if (from !== to) return { from, to, plan: st.on ? null : planOf(from, to, textOf(b)) };
     }
   }
   return null;
 }
 // 提案モードで書いている欄の中身：今の文字（飾り付き）に、足した文字を緑、消した文字を取り消し線で差し込む
 // 消した文字は data-ghost（richtext.js が中身に数えない・カーソルが入らない）
-function charOps(a, b) {
-  const n = a.length, m = b.length;
-  if (n * m > 4000000) {
-    const [pre, del, ins] = charDiff(a, b);
-    return [...Array.from(pre, () => 'e'), ...Array.from(del, () => 'd'), ...Array.from(ins, () => 'i'), ...Array.from(a.slice(pre.length + del.length), () => 'e')];
-  }
+// insFirst：同じところで消して足すとき、足すほうを先に並べる
+function charOps(a, b, insFirst = false) {
+  // 前後の同じところは比べない（長い文章でも、打つたびに重くならないように）
+  const [pre, del, ins, post] = charDiff(a, b);
+  const eq = (t) => new Array(t.length).fill('e');
+  const n = del.length, m = ins.length;
+  if (n * m > 4000000) return [...eq(pre), ...(insFirst ? [...new Array(m).fill('i'), ...new Array(n).fill('d')] : [...new Array(n).fill('d'), ...new Array(m).fill('i')]), ...eq(post)];
   const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = del[i] === ins[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
   const ops = [];
   let i = 0, j = 0;
   while (i < n || j < m) {
-    if (i < n && j < m && a[i] === b[j]) { ops.push('e'); i++; j++; }
+    if (i < n && j < m && del[i] === ins[j]) { ops.push('e'); i++; j++; }
     // 消す文字を先に（取り消し線の文字のあとに、足した緑の文字が続く。Googleドキュメントと同じ）
-    else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) { ops.push('d'); i++; }
+    else if (i < n && (j >= m || (insFirst ? L[i + 1][j] > L[i][j + 1] : L[i + 1][j] >= L[i][j + 1]))) { ops.push('d'); i++; }
     else { ops.push('i'); j++; }
   }
-  return ops;
+  return [...eq(pre), ...ops, ...eq(post)];
 }
-export function liveLines(text, marks, from) {
-  const ins = new Array(text.length).fill(false);
-  const ghosts = new Map();
+// base → to の直しを、今の文字 cur（base をさらに書き直したもの）に重ねる
+// gone[j]：cur の j 文字目を消す / add：Map(cur での位置 → 足す文字の、to での番号の並び) / src[j]：cur の j 文字目にあたる to の番号（なければ -1）
+function planOf(base, to, cur, insFirst) {
+  const n = base.length;
+  const at = new Array(n), kept = new Array(n).fill(false);
   let i = 0, j = 0;
-  for (const op of charOps(from, text)) {
-    if (op === 'e') { i++; j++; } else if (op === 'i') { ins[j++] = true; } else { ghosts.set(j, (ghosts.get(j) || '') + from[i++]); }
+  for (const op of charOps(base, cur)) {
+    if (op === 'i') { j++; continue; }
+    at[i] = j;
+    if (op === 'e') { kept[i] = true; j++; }
+    i++;
   }
+  const gone = new Array(cur.length).fill(false), src = new Array(cur.length).fill(-1), add = new Map();
+  i = 0; let k = 0;
+  for (const op of charOps(base, to, insFirst)) {
+    if (op === 'i') {
+      const p = i ? at[i - 1] + (kept[i - 1] ? 1 : 0) : 0;
+      if (!add.has(p)) add.set(p, []);
+      add.get(p).push(k++);
+    } else {
+      if (kept[i]) { if (op === 'd') gone[at[i]] = true; else src[at[i]] = k; }
+      if (op === 'e') k++;
+      i++;
+    }
+  }
+  return { gone, src, add };
+}
+// 承認するとき：提案のあとに書き直された文章に、提案の直しだけを足し引きする（文字の飾りも）
+function mergeNote(base, to, toMarks, cur, curMarks) {
+  const pl = planOf(base, to, cur), T = attrsOf(to, toMarks), U = attrsOf(cur, curMarks);
+  let text = '';
+  const c = [], bg = [], b = [];
+  const push = (ch, A, x) => { text += ch; c.push(A.c[x] || null); bg.push(A.bg[x] || null); b.push(A.b[x] || null); };
+  for (let j = 0; j <= cur.length; j++) {
+    for (const x of pl.add.get(j) || []) push(to[x], T, x);
+    if (j < cur.length && !pl.gone[j]) { if (pl.src[j] >= 0) push(cur[j], T, pl.src[j]); else push(cur[j], U, j); }
+  }
+  return { text, marks: marksOf(c, bg, b) };
+}
+// 提案のある文章の欄の中身。own：自分の提案モード（欄の文字＝提案のあと）。そうでなければ編集モード（欄の文字＝今の文字）
+// 欄の文字でないもの（own なら消した文字、編集モードなら足す文字）は data-ghost で差し込む（richtext.js が中身に数えない）
+export function liveLines(text, marks, df, own, lineCls) {
+  const pl = df.plan, other = own ? df.from : df.to;
+  // own のときの plan は「提案のあと → 前」なので、gone＝足した文字、add＝消した文字
   const at = attrsOf(text, marks);
-  const ghost = (p) => (ghosts.has(p) ? h('del', { class: 'sg-del sg-ghost', 'data-ghost': '1', contenteditable: 'false' }, ghosts.get(p).replace(/\n/g, ' ')) : null);
+  const ghost = (p, kids) => {
+    const g = pl.add.get(p);
+    if (!g) return;
+    const t = g.map((x) => other[x]).join('');
+    kids.push(h(own ? 'del' : 'ins', { class: own ? 'sg-ghost' : 'sg-ghost-ins', 'data-ghost': '1', contenteditable: 'false' }, t));
+    // 消した文字のすぐあとで打てるように、カーソルの置き場（幅のない文字）を足す
+    if (own) kids.push(h('span', { class: 'sg-ins-run', 'data-anchor': '1' }, '\u200b'));
+  };
+  const mark = own ? 'sg-ins-run' : 'sg-del-run';
   let pos = 0;
-  return text.split('\n').map((ln) => {
+  return text.split('\n').map((ln, li) => {
     const st = pos, en = st + ln.length;
     pos = en + 1;
     const kids = [];
     let k = st;
     while (k < en) {
-      const g = ghost(k); if (g) kids.push(g);
+      ghost(k, kids);
       let e = k + 1;
-      while (e < en && !ghosts.has(e) && at.c[e] === at.c[k] && at.bg[e] === at.bg[k] && (at.b[e] || null) === (at.b[k] || null) && ins[e] === ins[k]) e++;
-      kids.push(runSpan(text, { s: k, e, c: at.c[k] || null, bg: at.bg[k] || null, b: at.b[k] || null }, ins[k] ? { class: 'sg-ins-run' } : {}));
+      while (e < en && !pl.add.has(e) && at.c[e] === at.c[k] && at.bg[e] === at.bg[k] && at.b[e] === at.b[k] && pl.gone[e] === pl.gone[k]) e++;
+      kids.push(runSpan(text, { s: k, e, c: at.c[k], bg: at.bg[k], b: at.b[k] }, pl.gone[k] ? { class: mark } : {}));
       k = e;
     }
-    const g = ghost(en); if (g) kids.push(g);
+    ghost(en, kids);
     if (en === st) kids.push(h('br'));
-    return h('div', { class: 'rl' }, kids);
+    return h('div', { class: 'rl' + (lineCls ? lineCls(li) : '') }, kids);
   });
 }
 // 打ち始めてから下書き（overlay）に入るまで（保存は少し待ってから）のあいだも、前の文字と比べられるように控える
@@ -484,22 +543,6 @@ export function InlineDiff(from, to) {
   }
   return out;
 }
-// 文章を書き直すときは、押した欄だけふつうの欄に戻す（離れたらまた取り消し線と緑の文字に）
-export const editingNote = () => S.ui.sgEdit || null;
-export function startNoteEdit(itId) {
-  const st = overlay.state();
-  if (st.ro) { toast('提案を重ねて表示しているあいだは書き換えられません'); return; }
-  S.ui.sgEdit = itId; S.ui.focusItem = itId; rerender();
-}
-document.addEventListener('focusout', () => {
-  setTimeout(() => {
-    if (!S.ui.sgEdit) return;
-    const a = document.activeElement;
-    if (a && a.closest && a.closest(`[data-pkey="note:${CSS.escape(S.ui.sgEdit)}"]`)) return;
-    S.ui.sgEdit = null; rerender();
-  }, 0);
-});
-
 // ---------- 右のカード（コメントと同じ列に、付けた所の高さで並べる。comments.js から使う） ----------
 const fineP = () => !!(window.matchMedia && window.matchMedia('(any-pointer: fine)').matches);
 export const sideWide = () => window.innerWidth > (fineP() ? 700 : 1100);
