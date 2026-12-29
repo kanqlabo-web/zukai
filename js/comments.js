@@ -15,6 +15,7 @@ import { pointAt, selectionIn, lastRichEditor } from './richtext.js';
 import { buildRows } from './script.js';
 import { confirmBox } from './dialog.js';
 import { openContextMenu, MOD } from './menubar.js';
+import { sideCards, sideCount } from './suggest.js';
 
 // 画面の状態（ページを移ると閉じる）
 // 右のコメントを小さく（丸い印だけに）出すか。見る人ごとに覚えておく
@@ -35,7 +36,7 @@ const wide = () => window.innerWidth > (fine() ? 700 : 1100);
 function shown() {
   if (S.route.name !== 'draft' || C.d !== S.route.params.d) return false;
   if (!wide()) return C.open;
-  return C.open || !!C.compose || commentsOf().length > 0; // 右に出すときは隠せない（コメントがあればいつも出す）
+  return C.open || !!C.compose || commentsOf().length > 0 || sideCount() > 0; // 右に出すときは隠せない（コメント・提案があればいつも出す）
 }
 
 const path = (id) => P.doc(S.route.params.w, 'comments', id);
@@ -471,7 +472,8 @@ export function CommentsPanel() {
     h('p', null, 'テマ友や図解の文章をなぞって選ぶと出るボタンか、右クリック、', h('kbd', null, 'Ctrl+Alt+M'), ' でコメントできます。')) : null;
   // 広い画面：本文の右の余白。カードの高さは、描いたあとに layoutSide で付けた所にそろえる
   // （未解決のものだけ。解決済みは上の「コメント」ボタンの一覧で見る）
-  if (side) return h('aside', { key: 'cmt-side', class: 'cmt-side-col', 'aria-label': 'コメント' }, compose, open.map(Card));
+  // 提案（suggest.js）のカードも同じ列に、直した所の高さで並べる
+  if (side) return h('aside', { key: 'cmt-side', class: 'cmt-side-col', 'aria-label': 'コメント' }, compose, open.map(Card), sideCards().map((x) => x.node));
   // コメントの一覧：未解決を上に、解決済みをその下に
   // 右のカードの列とは別の要素にする（同じ要素を使い回すと、列に付けた位置・高さが残って一覧が潰れる）
   return h('aside', { key: 'cmt-list', class: 'cmt-panel', 'aria-label': 'コメントの一覧' }, head,
@@ -508,6 +510,7 @@ export function layoutSide() {
   const minY = head ? head.offsetHeight + 12 : 0;
   const fallback = sheet ? sheet.getBoundingClientRect().top + window.scrollY - top0 : minY;
   const byId = new Map(commentsOf().map((c) => [c.id, c]));
+  for (const x of sideCards()) byId.set(x.id, x.at ? { at: x.at } : null);
   const cards = [...box.querySelectorAll(':scope > .cmt-card, :scope > .cmt-empty')].map((el, i) => {
     const id = el.getAttribute('data-cid');
     const c = id === '__new' ? (C.compose ? { at: C.compose.at } : null) : byId.get(id);

@@ -447,7 +447,7 @@
 
 /* ---------- 提案モード（suggest.js） ---------- */
 .mode-switch.is-suggest { background: #e6f4ea; border-color: #34a853; color: #137333; }
-.sg-banner { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 14px; background: #e6f4ea; border-bottom: 1px solid #a8dab5; color: #0d5323; font-size: 14px; }
+.sg-banner { position: relative; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 14px; background: #e6f4ea; border-bottom: 1px solid #a8dab5; color: #0d5323; font-size: 14px; }
 .sg-banner > span { flex: 1; min-width: 200px; }
 .sg-banner.is-view { background: #fef7e0; border-color: #f6d88a; color: #5f4300; }
 /* 図の編集を開いているあいだは、下に小さく出す */
@@ -492,3 +492,19 @@ body.modal-open .sg-banner > span { min-width: 0; }
   .draft-head { flex-wrap: wrap; row-gap: 4px; }
   .draft-head .actions { flex-wrap: wrap; justify-content: flex-start; }
 }
+/* 本文の中の提案（Googleドキュメントと同じく、消す所は取り消し線、足す所は緑の文字） */
+.sg-inline { white-space: pre-wrap; cursor: text; }
+.sg-inline .sg-del { background: none; color: inherit; text-decoration: line-through; text-decoration-color: #137333; text-decoration-thickness: 2px; }
+.sg-inline .sg-ins { background: none; color: #137333; text-decoration: none; }
+/* 右のカード */
+.sg-card .cmt-msg-head { display: flex; align-items: flex-start; gap: 2px; }
+.sg-card .cmt-who { flex: 1; min-width: 0; }
+.sg-card .sg-ok { color: #1a73e8; }
+.sg-card .sg-row { margin-top: 6px; font-size: 13px; }
+.sg-card .sg-title { font-weight: 600; font-size: 13px; }
+.sg-sum { font-size: 13px; line-height: 1.5; word-break: break-word; }
+.sg-sum i { font-style: italic; }
+.sg-card .sg-thumbs { flex-direction: column; gap: 4px; }
+.sg-card .sg-stage { width: 100%; }
+.cmt-side-col.mini > .sg-card:not(.on) { background: #e6f4ea; border-color: #34a853; }
+.cmt-side-col.mini > .sg-card:not(.on) > .cmt-bubble { color: #137333; }

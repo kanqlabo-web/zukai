@@ -369,15 +369,143 @@ export function SuggestBanner() {
 }
 
 // 提案のある所に印を付けるか（稿のページの図解のカード）
+// 提案のある文書（自分の提案モードの下書き、または開いている提案）
+function touchedPaths() {
+  const st = overlay.state();
+  if (st.on && !st.ro) {
+    // 最終更新の記録（updatedAt など）だけの書き換えは、提案に数えない
+    const real = (e) => e.del || e.set || Object.keys(e.patch).some((k) => !META.includes(k.split('.')[0]));
+    return new Set([...overlay.edits()].filter(([, e]) => real(e)).map(([p]) => p));
+  }
+  const d = S.route && S.route.params && S.route.params.d;
+  const out = new Set();
+  for (const s of openHere(d)) for (const c of s.changes || []) out.add(c.path);
+  return out;
+}
+const openHere = (d) => (S.d.suggestions || []).filter((s) => s.draftId === d && s.state === 'open' && (s.changes || []).length && (!G.view || G.view.id === s.id));
 export function markedBlock(w, b) {
-  if (!overlay.state().on) return false;
-  if (overlay.has(P.doc(w, 'blocks', b.id))) return true;
+  const t = touchedPaths();
+  if (t.has(P.doc(w, 'blocks', b.id))) return true;
   for (const it of Object.values(b.items || {})) {
-    if (it && it.refId && (overlay.has(P.doc(w, 'diagrams', it.refId)) || overlay.has(P.doc(w, 'images', it.refId)))) return true;
+    if (it && it.refId && (t.has(P.doc(w, 'diagrams', it.refId)) || t.has(P.doc(w, 'images', it.refId)))) return true;
   }
   return false;
 }
-export function markedScript(w, d) { return overlay.state().on && overlay.has(P.doc(w, 'drafts', d)); }
+export function markedScript(w, d) { return touchedPaths().has(P.doc(w, 'drafts', d)); }
+
+// ---------- 本文の中に出す（Googleドキュメントと同じく、消す所は取り消し線、足す所は緑の文字） ----------
+// 図解の文章（items の text）の、提案の前と後。なければ null
+export function noteDiff(w, b, itId) {
+  const path = P.doc(w, 'blocks', b.id);
+  const textOf = (doc) => { const it = doc && doc.items && doc.items[itId]; return it ? it.text || '' : ''; };
+  const st = overlay.state();
+  if (st.on && !st.ro) {
+    if (!overlay.has(path)) return null;
+    const from = textOf(overlay.base(path)), to = textOf(b);
+    return from !== to ? { from, to } : null;
+  }
+  for (const s of openHere(S.route.params.d)) {
+    for (const c of s.changes || []) {
+      if (c.path !== path) continue;
+      let from, to;
+      if (c.op === 'update') { from = textOf(withFields(b, c.fields, 'b')); to = textOf(withFields(b, c.fields, 'v')); }
+      else if (c.op === 'set') { from = c.existed ? textOf(b) : ''; to = textOf(c.data); }
+      else { from = textOf(b); to = ''; }
+      if (from !== to) return { from, to };
+    }
+  }
+  return null;
+}
+export function InlineDiff(from, to) {
+  const out = [];
+  for (const x of lineDiff(from, to)) {
+    if (out.length) out.push('\n');
+    if (x.t === 'eq') { out.push(x.a); continue; }
+    const [pre, del, ins, post] = charDiff(x.a, x.b);
+    out.push(pre, del ? h('del', { class: 'sg-del' }, del) : null, ins ? h('ins', { class: 'sg-ins' }, ins) : null, post);
+  }
+  return out;
+}
+// 文章を書き直すときは、押した欄だけふつうの欄に戻す（離れたらまた取り消し線と緑の文字に）
+export const editingNote = () => S.ui.sgEdit || null;
+export function startNoteEdit(itId) {
+  const st = overlay.state();
+  if (st.ro) { toast('提案を重ねて表示しているあいだは書き換えられません'); return; }
+  S.ui.sgEdit = itId; S.ui.focusItem = itId; rerender();
+}
+document.addEventListener('focusout', () => {
+  setTimeout(() => {
+    if (!S.ui.sgEdit) return;
+    const a = document.activeElement;
+    if (a && a.closest && a.closest(`[data-pkey="note:${CSS.escape(S.ui.sgEdit)}"]`)) return;
+    S.ui.sgEdit = null; rerender();
+  }, 0);
+});
+
+// ---------- 右のカード（コメントと同じ列に、付けた所の高さで並べる。comments.js から使う） ----------
+const fineP = () => !!(window.matchMedia && window.matchMedia('(any-pointer: fine)').matches);
+export const sideWide = () => window.innerWidth > (fineP() ? 700 : 1100);
+function scriptAt(c) {
+  const f = (c.fields || []).find((x) => x.k === 'script');
+  if (!f) return null;
+  const cur = curDoc(c.path) || {};
+  const before = String(withFields(cur, c.fields, 'b').script || ''), after = String(withFields(cur, c.fields, 'v').script || '');
+  const [pre] = charDiff(before, after);
+  const shown = String(cur.script || '');
+  let p = Math.min(pre.length, shown.length);
+  let s = shown.lastIndexOf('\n', p - 1) + 1;
+  let e = shown.indexOf('\n', p); if (e < 0) e = shown.length;
+  while (s >= e && e < shown.length) { s = e + 1; e = shown.indexOf('\n', s); if (e < 0) e = shown.length; }
+  return s < e ? { k: 'script', s, e, q: shown.slice(s, e) } : null;
+}
+function unitAt(s, u) {
+  const c = u.main, col = colName(c.path), id = docId(c.path);
+  if (col === 'blocks') return { k: 'block', b: id };
+  if (col === 'drafts') return scriptAt(c);
+  const b = blockOfRef(id);
+  if (!b) return null;
+  const it = Object.entries(b.items || {}).find(([, x]) => x && x.refId === id);
+  return it ? { k: 'fig', b: b.id, it: it[0] } : { k: 'block', b: b.id };
+}
+function Who(by, ts) {
+  const n = (by && (by.name || by.email)) || '名前なし';
+  return h('div', { class: 'cmt-who' }, h('span', { class: 'cmt-av', 'aria-hidden': 'true' }, n.slice(0, 1)),
+    h('div', { class: 'cmt-who-text' }, h('span', { class: 'cmt-name' }, n), h('span', { class: 'cmt-time' }, fmtTime(ts))));
+}
+// 自分の提案のうち、このまとまりだけ取り消す
+async function withdrawUnit(w, s, u) {
+  const paths = new Set([u.main, ...u.extra].map((c) => c.path));
+  if (G.mode === 'suggest' && G.mine[s.draftId] === s.id) { overlay.drop([...paths]); return; }
+  const rest = (s.changes || []).filter((c) => !paths.has(c.path));
+  try {
+    if (rest.length) await db.updateQuiet(P.doc(w, 'suggestions', s.id), { changes: rest, updatedAt: Date.now() });
+    else await db.removeQuiet(P.doc(w, 'suggestions', s.id));
+  } catch (e) { toast('取り消せませんでした: ' + (e.message || e), 'error'); }
+}
+const CHECK = () => h('svg', { class: 'ico', viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, h('path', { d: 'M5 12.5l4.5 4.5L19 7.5' }));
+export function sideCards() {
+  if (!S.route || S.route.name !== 'draft' || !S.d.work) return [];
+  const w = S.route.params.w, d = S.route.params.d;
+  const judge = canEdit(S.d.work) && G.mode !== 'suggest';
+  const out = [];
+  for (const s of openHere(d)) {
+    const mine = s.by && s.by.email === me();
+    for (const u of unitsOf(s)) {
+      const id = `sg:${s.id}:${u.key}`;
+      const rows = [u.main, ...u.extra].flatMap((c) => describe(c, true));
+      const node = h('div', { key: id, 'data-cid': id, class: 'cmt-card sg-card' },
+        h('span', { class: 'cmt-bubble', 'aria-hidden': 'true' }, icon('pencil', 13)),
+        h('div', { class: 'cmt-msg-head' }, Who(s.by, s.updatedAt || s.ts),
+          judge ? h('button', { class: 'icon-btn sg-ok', title: '提案を承認', 'aria-label': '提案を承認', onclick: (e) => { e.stopPropagation(); approve(w, s, [u]); } }, CHECK()) : null,
+          judge || mine ? h('button', { class: 'icon-btn sg-ng', title: mine && !judge ? '提案を取り消す' : '提案を却下', 'aria-label': mine && !judge ? '提案を取り消す' : '提案を却下', onclick: (e) => { e.stopPropagation(); if (mine && !judge) withdrawUnit(w, s, u); else reject(w, s, [u], true); } }, icon('close', 18)) : null),
+        rows.map((r, k) => h('div', { key: k, class: 'sg-row' }, r.sum || h('div', { class: 'sg-title' }, r.title), r.body || null)),
+        s.note ? h('div', { class: 'mv-quote small' }, s.note) : null);
+      out.push({ id, at: unitAt(s, u), node });
+    }
+  }
+  return out;
+}
+export const sideCount = () => (S.route && S.route.name === 'draft' ? openHere(S.route.params.d).length : 0);
 
 // 文章の違い（行ごとに比べ、変わった行の中は前後の同じところを除いて色を付ける）
 function lineDiff(a, b) {
@@ -407,7 +535,8 @@ function charDiff(a, b) {
   while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
   return [a.slice(0, p), a.slice(p, a.length - q), b.slice(p, b.length - q), a.slice(a.length - q)];
 }
-export function TextDiff(a, b) {
+export function TextDiff(a, b) { return TextDiffFull(a, b); }
+function TextDiffFull(a, b) {
   const parts = lineDiff(a, b);
   const rows = [];
   parts.forEach((x, k) => {
@@ -445,7 +574,19 @@ function thumbs(beforeShapes, afterShapes) {
 function itemList(items) { return Object.entries(items || {}).map(([id, it]) => ({ id, ...it })).sort((a, b) => (a.order || 0) - (b.order || 0)); }
 
 // 1つの変更の説明（見出しと中身）
-function describe(c) {
+// 「置換: 「A」を「B」に」のような一行（Googleドキュメントの提案のカードと同じ）
+function Summary(head, a, b) {
+  const lim = (t) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > 40 ? t.slice(0, 40) + '…' : t; };
+  const parts = lineDiff(a, b).filter((x) => x.t === 'chg').slice(0, 3).map((x) => {
+    const [, del, ins] = charDiff(x.a, x.b);
+    if (del && ins) return h('div', { class: 'sg-sum' }, h('b', null, '置換: '), h('i', null, `「${lim(del)}」を「${lim(ins)}」に`));
+    if (ins) return h('div', { class: 'sg-sum' }, h('b', null, '追加: '), h('i', null, `「${lim(ins)}」`));
+    return h('div', { class: 'sg-sum' }, h('b', null, '削除: '), h('i', null, `「${lim(del)}」`));
+  });
+  return h('div', null, head ? h('div', { class: 'sg-title muted small' }, head) : null, parts);
+}
+function describe(c, compact = false) {
+  const TextDiff = compact ? (a, b) => Summary('', a, b) : TextDiffFull;
   const col = colName(c.path), id = docId(c.path);
   const cur = curDoc(c.path);
   const before = c.op === 'update' ? withFields(cur, c.fields, 'b') : c.op === 'set' ? (c.existed ? cur : null) : cur;
@@ -512,6 +653,7 @@ function describe(c) {
 
 // 稿のページの「提案」の欄
 export function SuggestBar(w, d) {
+  if (sideWide()) return null; // 広い画面では、右のカード（コメントと同じ列）に出す
   const list = (S.d.suggestions || []).filter((s) => s.draftId === d && s.state === 'open' && (s.changes || []).length).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   if (!list.length) return null;
   const busy = G.mode === 'suggest';

@@ -18,7 +18,7 @@ import { importDocComments, commentReport } from './doccomments.js';
 import { docIdOf } from './gdrive.js';
 import { CHANGELOG_URL } from './version.js';
 import { canEdit, onlySuggest } from './access.js';
-import { ModeSwitch, SuggestBar, markedBlock, markedScript, suggesting, startSuggest } from './suggest.js';
+import { ModeSwitch, SuggestBar, markedBlock, markedScript, suggesting, startSuggest, noteDiff, InlineDiff, editingNote, startNoteEdit } from './suggest.js';
 import { workIndex, duplicatePersons } from './cast.js';
 import { resolveAnchor } from './script.js';
 import { others, NameTags, ringStyle } from './presence.js';
@@ -870,6 +870,12 @@ function NoteEditor(w, d, b, it) {
   const at = attrsOf(text, marks);
   const lines = text.split('\n');
   const autoNew = lines.map((ln) => !!(u && u.line(it.id, ln)));
+  // 提案がある文章は、消す所を取り消し線、足す所を緑の文字で出す（押すと書き直せる。suggest.js）
+  const df = noteDiff(w, b, it.id);
+  if (df && editingNote() !== it.id) {
+    return h('div', { key: 'sg-' + it.id, class: 'rich note-ed sg-inline', 'data-pkey': 'note:' + it.id, tabindex: 0, title: '押すと書き直せます',
+      onclick: () => startNoteEdit(it.id), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); startNoteEdit(it.id); } } }, InlineDiff(df.from, df.to));
+  }
   const autofocus = S.ui.focusItem === it.id;
   if (autofocus) queueMicrotask(() => { S.ui.focusItem = null; });
   return RichEdit({
@@ -1552,7 +1558,7 @@ export function DraftView() {
             draft.updMark ? h('button', { class: 'linklike', onclick: (e) => { e.target.closest('details').open = false; db.update(draftPath, { updShow: draft.updShow === false }); } }, draft.updShow === false ? '更新箇所を青字にする' : '更新箇所を青字にしない') : null,
             h('button', { class: 'linklike danger', onclick: (e) => { e.target.closest('details').open = false; removeDraft(w, draft, track, siblings); } }, 'この稿を削除'))))),
     SuggestBar(w, d),
-    markedScript(w, d) ? h('div', { class: 'small sg-note' }, 'テマ友・図解っ子などにも、提案の直しがあります（「提案」の欄で確かめられます）。') : null,
+    markedScript(w, d) ? h('div', { class: 'small sg-note' }, 'テマ友・図解っ子などにも、提案の直しがあります（右のカードで確かめられます）。') : null,
     DraftMovesBar(w, d, draft, (gid) => openEditor(w, gid), (m, base) => figFromMove(w, d, m, base)),
     !isLatest ? h('div', { class: 'note' }, `これは古い稿（${draftName(draft)}）です。編集すると、この稿が書き換わります。`) : null,
     showUpdates(draft) ? h('div', { class: 'small upd-note' }, '青字は前の稿から変えたところです（書き出しでも青字。右上の「…」でやめられます）。') : null,
