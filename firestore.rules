@@ -62,11 +62,10 @@ service cloud.firestore {
         && !(me() in viewers(resource.data))
         && !changedKeys().hasAny(shareKeys());
 
-      // リンクを知っている人が参加する（リンクの合言葉が必要）
+      // リンク共有がオンなら、ページの URL を知っている人が参加できる（Googleドキュメントと同じ）
       allow update: if signedIn() && !(me() in resource.data.participants)
         && resource.data.get('linkRole', 'off') in ['viewer', 'editor']
         && request.resource.data.lastJoin.by == me()
-        && request.resource.data.lastJoin.key == resource.data.linkKey
         && changedKeys().hasOnly(['participants', 'viewers', 'lastJoin'])
         && request.resource.data.participants.toSet() == resource.data.participants.toSet().union([me()].toSet())
         && ((resource.data.linkRole == 'editor'

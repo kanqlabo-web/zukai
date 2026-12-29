@@ -957,17 +957,10 @@ export function ShareView() {
           onchange: (e) => db.update(P.work(w), { linkRole: e.target.value, updatedAt: Date.now() }),
         }, h('option', { value: 'viewer' }, '閲覧者'), h('option', { value: 'editor' }, '編集者')) : h('span', { class: 'badge' }, ROLE_LABEL[link])) : null),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', onclick: () => copyText(joinUrl(w, work)) }, icon('link', 16), 'リンクをコピー'),
-        owner && link !== 'off' ? h('button', {
-          class: 'btn small ghost', onclick: async () => {
-            if (!(await confirmBox('今のリンクを無効にして、新しいリンクを作りますか？\nすでに参加している人はそのまま使えます。', { ok: '作り直す' }))) return;
-            await db.update(P.work(w), { linkKey: newId(20), updatedAt: Date.now() });
-            toast('新しいリンクを作りました');
-          },
-        }, 'リンクを作り直す') : null),
+        h('button', { class: 'btn', onclick: () => copyText(joinUrl(w, work)) }, icon('link', 16), 'リンクをコピー')),
       h('p', { class: 'muted small' }, link === 'off'
         ? 'リンクをコピーして送っても、上の一覧にいない人は開けません。'
-        : 'リンクから参加した人は、上の「アクセスできるユーザー」に追加されます。')),
+        : 'このページや稿のアドレス（URL）をそのまま送っても参加できます。参加した人は、上の「アクセスできるユーザー」に追加されます。止めるときは「制限付き」に。')),
   );
 }
 

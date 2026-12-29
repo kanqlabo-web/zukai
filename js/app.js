@@ -79,17 +79,10 @@ function onRoute() {
   const pw = r.name === 'join' ? null : (w || null);
   M.setPresence(pw, { view: r.name, d: d || ((r.name === 'print' || r.name === 'show') && r.params.kind === 'd' ? r.params.id : null), block: null, row: null, g: null, sel: null });
   if (r.name === 'join') { joinByLink(r.params); return; }
-  // アドレス欄の URL（…?k=合言葉）をそのまま送られてきた人：まだ参加していなければ、リンク共有の権限で参加してから開く
-  const lk = w && keyInHash();
-  if (lk && !joinTried.has(w)) {
-    joinTried.add(w);
-    joinThenOpen(w, lk);
-    rerender();
-    return;
-  }
   if (w && r.name !== 'print' && r.name !== 'show') {
     // 参加していないライブラリーは読めない（その場合は「見つかりません」と表示）
-    const denied = () => { S.d.work = null; rerender(); };
+    // リンク共有がオンなら、そのまま参加してから開き直す（ページの URL をそのまま送られてきた人）
+    const denied = () => { if (tryJoin(w)) return; S.d.work = null; rerender(); };
     watch('work', (cb) => db.watchDoc(P.work(w), (v) => { cb(v); syncShareKey(w, v); }, denied));
     watch('episodes', (cb) => db.watchList(P.col(w, 'episodes'), null, cb, denied));
     watch('tracks', (cb) => db.watchList(P.col(w, 'tracks'), null, cb, denied));
@@ -118,7 +111,7 @@ function onRoute() {
     M.loadPrint(r.params, show, { cache: fast }).then((data) => {
       S.d.print = data; syncShareKey(w, data && data.work); rerender(); if (exp) M.autoExport();
       if (fast) refreshShow(r, data);
-    }).catch((e) => { S.d.printError = e.message || String(e); rerender(); });
+    }).catch((e) => { if (tryJoin(w)) return; S.d.printError = e.message || String(e); rerender(); });
   }
   window.scrollTo(0, 0);
   rerender();
@@ -140,32 +133,31 @@ function refreshShow(r, cached) {
   }).catch(() => {});
 }
 
-// ---------- アドレス欄の URL をそのまま共有リンクにする ----------
-// リンク共有がオンのライブラリーでは、アドレス欄の URL の後ろに ?k=合言葉 を付けておく。
-// その URL を送れば、受け取った人はリンク共有の権限（閲覧者／編集者）で参加して、同じページが開く。
-// リンク共有がオフになったら外す。「リンクをリセット」で合言葉が変わると、古い URL では参加できなくなる。
+// ---------- ページの URL をそのまま共有リンクにする ----------
+// リンク共有がオンのライブラリーは、ページの URL（#/w/…）を開いただけで、リンク共有の権限（閲覧者／編集者）で参加できる。
+// 読めなかったとき（まだ参加していない）に1回だけ参加を試し、参加できたら同じページを開き直す。
+// 2.78.0 で付けていた ?k=… は要らなくなったので、アドレス欄からは外す（付いた URL も、そのまま使える）。
 const joinTried = new Set();
 function keyInHash() {
   const m = /[?&]k=([A-Za-z0-9]+)/.exec(location.hash);
   return m ? m[1] : null;
 }
 function syncShareKey(w, work) {
-  if (!work || !S.route.params || S.route.params.w !== w) return;
-  const on = work.linkRole && work.linkRole !== 'off' && work.linkKey;
-  const want = on ? work.linkKey : null;
-  if (keyInHash() === want) return;
-  let hash = location.hash.replace(/([?&])k=[A-Za-z0-9]+&?/, '$1').replace(/[?&]$/, '');
-  if (want) hash += (hash.includes('?') ? '&' : '?') + 'k=' + want;
+  if (!work || !S.route.params || S.route.params.w !== w || !keyInHash()) return;
+  const hash = location.hash.replace(/([?&])k=[A-Za-z0-9]+&?/, '$1').replace(/[?&]$/, '');
   window.history.replaceState(window.history.state, '', location.href.split('#')[0] + hash);
 }
+function tryJoin(w) {
+  if (!w || joinTried.has(w) || mode === 'local' || !S.user) return false;
+  joinTried.add(w);
+  joinThenOpen(w, keyInHash());
+  return true;
+}
 async function joinThenOpen(w, key) {
-  const already = await db.getQuiet(P.work(w));
-  if (!already) {
-    try {
-      const role = await db.joinWork(w, key, S.user.email);
-      toast(role === 'viewer' ? 'ライブラリーに閲覧者として参加しました' : 'ライブラリーに参加しました');
-    } catch (e) { /* 参加できなければ、そのまま開いて「見つかりません」を出す */ }
-  }
+  try {
+    const role = await db.joinWork(w, key || '', S.user.email);
+    toast(role === 'viewer' ? 'ライブラリーに閲覧者として参加しました' : 'ライブラリーに参加しました');
+  } catch (e) { /* 参加できなければ、開き直して「見つかりません」を出す */ }
   if (S.route.params && S.route.params.w === w) { S.route = {}; onRoute(); }
 }
 
