@@ -122,6 +122,25 @@ service cloud.firestore {
         allow delete: if inWork(w) && resource.data.by.email == me();
       }
 
+      // コメント（comments.js）：閲覧者（提案可）も、自分の名前で付けられる。返信はだれのコメントにもできる（解決済みなら開き直る）
+      // 書き換え・削除・解決は自分のものだけ。rk は、いま変えた返信の番号（1回に1つだけ変えられる）
+      function isSuggester() { return inWork(w) && me() in suggesters(get(workPath(w)).data); }
+      function myReply(before, after, k) {
+        return after.diff(before).affectedKeys().hasOnly([k])
+          && (!(k in before) || before[k].by.email == me())
+          && (!(k in after) || after[k].by.email == me());
+      }
+      match /comments/{id} {
+        allow create: if isSuggester() && request.resource.data.by.email == me()
+          && request.resource.data.done == false && request.resource.data.replies.size() == 0;
+        allow update: if isSuggester() && changedKeys().hasOnly(['replies', 'rk', 'done'])
+          && (request.resource.data.done == false || !changedKeys().hasAny(['done']))
+          && myReply(resource.data.get('replies', {}), request.resource.data.get('replies', {}), request.resource.data.rk);
+        allow update: if isSuggester() && resource.data.by.email == me()
+          && changedKeys().hasOnly(['text', 'edited', 'done', 'doneBy', 'doneAt']);
+        allow delete: if isSuggester() && resource.data.by.email == me();
+      }
+
       // 編集者として招待するリンクの合言葉：オーナーだけ
       match /keys/{id} {
         allow read, write: if signedIn() && me() in owners(get(workPath(w)).data);

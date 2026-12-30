@@ -6,7 +6,7 @@ import { S, rerender, setRenderers, toast, go, adminMsg } from './state.js';
 import { P } from './model.js';
 import { DialogView, isDialogOpen, closeDialog } from './dialog.js';
 import { saveMyProfile, handleGroupResult } from './access.js';
-import { canEdit as canEditWork } from './access.js';
+import { canSuggest } from './access.js';
 import { betaOn, setBeta } from './beta.js';
 import { versionLabel, CHANGELOG_URL, watchForUpdate, reloadToLatest } from './version.js';
 import { PHONE, phoneDevice, setPcView } from './device.js';
@@ -343,7 +343,7 @@ function PageView() {
   else if (r.name === 'cast') page = M.CastView();
   else if (r.name === 'people') page = M.ShareView();
   else if (r.name === 'draft') page = M.DraftView();
-  return [Header(), M.SuggestBanner ? M.SuggestBanner() : null, page, r.name === 'draft' ? M.SelectionBar() : null, r.name === 'draft' ? M.CommentsPanel() : null, r.name === 'work' ? M.WorkCommentsPanel(!!(S.d.work && canEditWork(S.d.work))) : null];
+  return [Header(), M.SuggestBanner ? M.SuggestBanner() : null, page, r.name === 'draft' ? M.SelectionBar() : null, r.name === 'draft' ? M.CommentsPanel() : null, r.name === 'work' ? M.WorkCommentsPanel(!!(S.d.work && canSuggest(S.d.work))) : null];
 }
 
 function renderPage() {

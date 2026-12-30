@@ -5,7 +5,7 @@ import { h } from './vdom.js';
 import { db, newId } from './db.js';
 import { S, rerender, toast, fmtTime, compressImage, pickFile } from './state.js';
 import { P, createImage } from './model.js';
-import { canEdit } from './access.js';
+import { canEdit, canSuggest, commentFail } from './access.js';
 import { icon } from './icons.js';
 import { Avatar } from './people.js';
 import { PHONE } from './device.js';
@@ -90,7 +90,6 @@ function Flash(data) {
 }
 
 const me = () => ({ name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' });
-const fail = () => toast('保存できませんでした。通信を確かめてください', 'error', 6000);
 const preview = (t, n = 40) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
 
 // このタイミング（図解 b と、テマ友の off〜nextOff）に付いている、未解決のコメント
@@ -111,14 +110,14 @@ export function PhoneShowBar(data, t, s, nextOff) {
   if (U.key !== key) Object.assign(U, { key, open: false, text: '', reply: {}, at: null });
   Object.assign(CUR, { data, t, s });
   const n = commentsAt(t, s, nextOff).length;
-  const edit = canEdit(data.work);
+  const edit = canSuggest(data.work); // 閲覧者（提案可）もコメントできる（写真メモは編集できる人だけ）
   return h('div', { class: 'ph-bar' },
     ShowMeSelect(data, true),
     h('button', { class: 'ph-act' + (SEL.on && edit ? ' on' : ''), type: 'button', onclick: openComments },
       // 件数はアイコンの右上に通知のように出す（文字の横に並べると「コメント」が2行に折り返していた）
       h('span', { class: 'ph-ico' }, icon('comment', 20), n && !(SEL.on && edit) ? h('span', { class: 'ph-badge', 'aria-label': `${n}件` }, n > 99 ? '99+' : String(n)) : null),
       h('span', { class: 'ph-lbl' }, SEL.on && edit ? '選んだ所に' : 'コメント')),
-    edit ? h('button', { class: 'ph-act', type: 'button', disabled: U.busy, onclick: () => addPhoto(data, t, s) },
+    canEdit(data.work) ? h('button', { class: 'ph-act', type: 'button', disabled: U.busy, onclick: () => addPhoto(data, t, s) },
       icon('camera', 20), h('span', null, U.busy ? '保存しています…' : '写真メモ')) : null);
 }
 
@@ -129,7 +128,7 @@ export function PhoneSheets(data, t, s, nextOff) {
   if (flash) return flash;
   if (!U.open || !s.b) return null;
   const list = commentsAt(t, s, nextOff);
-  const edit = canEdit(data.work);
+  const edit = canSuggest(data.work); // 閲覧者（提案可）もコメントできる
   const close = () => { U.open = false; U.at = null; rerender(); };
   return h('div', { class: 'ph-sheet-back', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
     h('div', { class: 'ph-sheet', role: 'dialog', 'aria-label': 'コメント' },
@@ -170,14 +169,15 @@ async function post(data, t, s) {
     const at = U.at || { k: 'block', b: s.b.id };
     U.at = null;
     await db.setQuiet(P.doc(data.w, 'comments', newId()), { draftId: t.draft.id, at, text, by: me(), ts: Date.now(), replies: {}, done: false });
-  } catch (e) { U.text = text; fail(); rerender(); }
+  } catch (e) { U.text = text; commentFail(e); rerender(); }
 }
 async function reply(c) {
   const text = (U.reply[c.id] || '').trim();
   if (!text) return;
   U.reply[c.id] = '';
   rerender();
-  try { await db.updateQuiet(P.doc(S.d.print.w, 'comments', c.id), { [`replies.${newId(10)}`]: { text, by: me(), ts: Date.now() } }); } catch (e) { U.reply[c.id] = text; fail(); rerender(); }
+  const rk = newId(10); // comments.js の reply と同じ
+  try { await db.updateQuiet(P.doc(S.d.print.w, 'comments', c.id), { rk, [`replies.${rk}`]: { text, by: me(), ts: Date.now() } }); } catch (e) { U.reply[c.id] = text; commentFail(e); rerender(); }
 }
 
 // 写真を撮る（選ぶ）→ そのタイミングの図解の最後に写真として足す

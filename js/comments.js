@@ -17,6 +17,7 @@ import { confirmBox } from './dialog.js';
 import { openContextMenu, MOD } from './menubar.js';
 import { sideCards, sideCount } from './suggest.js';
 import { Avatar } from './people.js';
+import { onlySuggest, commentFail } from './access.js';
 
 // 画面の状態（ページを移ると閉じる）
 // 右のコメントを小さく（丸い印だけに）出すか。見る人ごとに覚えておく
@@ -45,7 +46,6 @@ const me = () => ({ name: (S.user && S.user.name) || '', email: (S.user && S.use
 const mine = (by) => !!(by && S.user && S.user.email && (by.email === S.user.email || (by.copiedBy && by.copiedBy.email === S.user.email)));
 // 元のドキュメントからコピーしたコメント・返信の但し書き
 const CopiedNote = (by) => (by && by.copied ? h('div', { class: 'cmt-copied' }, '上のコメントは元のドキュメントからコピーされたものです') : null);
-const fail = () => toast('コメントを保存できませんでした。通信を確かめてください', 'error', 6000);
 
 function draftOf() { return (S.d.drafts || []).find((x) => x.id === S.route.params.d) || null; }
 // 画面で打ち込み中のテマ友（保存前）があれば、そちらを使う
@@ -177,17 +177,18 @@ async function post() {
   rerender();
   try {
     await db.setQuiet(path(id), { draftId: S.route.params.d, at: m.at, text, by: me(), ts: Date.now(), replies: {}, done: false });
-  } catch (e) { fail(); C.compose = m; rerender(); }
+  } catch (e) { commentFail(e); C.compose = m; rerender(); }
 }
 async function reply(c) {
   const text = (C.reply[c.id] || '').trim();
   if (!text) return;
   C.reply[c.id] = '';
   rerender();
-  try { await db.updateQuiet(path(c.id), { [`replies.${newId(10)}`]: { text, by: me(), ts: Date.now() }, ...(c.done ? { done: false } : {}) }); } catch (e) { fail(); }
+  const rk = newId(10); // rk：いま変えた返信の番号（閲覧者（提案可）が自分の返信だけ変えられるよう、firestore.rules で確かめる）
+  try { await db.updateQuiet(path(c.id), { rk, [`replies.${rk}`]: { text, by: me(), ts: Date.now() }, ...(c.done ? { done: false } : {}) }); } catch (e) { commentFail(e); }
 }
 async function setDone(c, done) {
-  try { await db.updateQuiet(path(c.id), done ? { done: true, doneBy: me(), doneAt: Date.now() } : { done: false }); } catch (e) { fail(); }
+  try { await db.updateQuiet(path(c.id), done ? { done: true, doneBy: me(), doneAt: Date.now() } : { done: false }); } catch (e) { commentFail(e); }
   if (done && C.active === c.id) C.active = null;
   toast(done ? 'コメントを解決にしました（上の「コメント」の一覧で見られます）' : 'コメントを開き直しました');
 }
@@ -198,16 +199,16 @@ async function saveEdit(c) {
   C.editing = null;
   rerender();
   try {
-    if (e.reply) await db.updateQuiet(path(c.id), { [`replies.${e.reply}.text`]: text, [`replies.${e.reply}.edited`]: true });
+    if (e.reply) await db.updateQuiet(path(c.id), { rk: e.reply, [`replies.${e.reply}.text`]: text, [`replies.${e.reply}.edited`]: true });
     else await db.updateQuiet(path(c.id), { text, edited: true });
-  } catch (err) { fail(); }
+  } catch (err) { commentFail(err); }
 }
 async function remove(c, replyId) {
   if (!(await confirmBox(replyId ? 'この返信を削除しますか？' : 'このコメントを削除しますか？返信もすべて消えます。', { ok: '削除', danger: true }))) return;
   try {
-    if (replyId) await db.updateQuiet(path(c.id), { [`replies.${replyId}`]: DEL });
+    if (replyId) await db.updateQuiet(path(c.id), { rk: replyId, [`replies.${replyId}`]: DEL });
     else await db.removeQuiet(path(c.id));
-  } catch (e) { fail(); }
+  } catch (e) { commentFail(e); }
 }
 
 // ---------- 場所へ移る・目立たせる ----------
@@ -413,7 +414,8 @@ function Card(c) {
   const replies = Object.entries(c.replies || {}).map(([id, r]) => ({ id, ...r })).sort((a, b) => (a.ts || 0) - (b.ts || 0));
   const body = (by, ts, edited, text, replyId) => h('div', { class: 'cmt-msg' },
     h('div', { class: 'cmt-msg-head' }, Who(by, ts, edited),
-      !replyId ? h('button', { class: 'icon-btn cmt-done', title: c.done ? '開き直す' : '解決にする（済んだらチェック）', 'aria-label': c.done ? '開き直す' : '解決にする', onclick: (e) => { e.stopPropagation(); setDone(c, !c.done); } },
+      // 閲覧者（提案可）が解決にできるのは、自分のコメントだけ
+      !replyId && (mine(c.by) || !onlySuggest(S.d.work)) ? h('button', { class: 'icon-btn cmt-done', title: c.done ? '開き直す' : '解決にする（済んだらチェック）', 'aria-label': c.done ? '開き直す' : '解決にする', onclick: (e) => { e.stopPropagation(); setDone(c, !c.done); } },
         c.done ? icon('undo', 16) : h('svg', { class: 'ico', viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, h('path', { d: 'M5 12.5l4.5 4.5L19 7.5' }))) : null,
       Menu(c, replyId, by, text)),
     ed && (ed.reply || null) === (replyId || null)

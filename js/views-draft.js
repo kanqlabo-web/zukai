@@ -1421,8 +1421,8 @@ function docMenus({ w, d, draft, track, siblings, text, rows, empty, draftPath }
       '-',
       { label: '閲覧モード', disabled: empty, onclick: () => go(`#/w/${w}/show/d/${d}`) },
       { label: 'PDFで見る・書き出す（PDF・Googleドキュメント・Word）', disabled: empty, onclick: () => go(`#/w/${w}/print/d/${d}`) },
-      { label: '前の稿のコメントを写す', disabled: !prevDraftOf(draft, siblings), onclick: () => carryCommentsFlow(w, draft, siblings) },
-      { label: 'Googleドキュメントのコメントを取り込む', disabled: empty || mode === 'local', onclick: () => importCommentsFlow(w, draft) },
+      { label: '前の稿のコメントを写す', disabled: !prevDraftOf(draft, siblings) || onlySuggest(S.d.work), onclick: () => carryCommentsFlow(w, draft, siblings) },
+      { label: 'Googleドキュメントのコメントを取り込む', disabled: empty || mode === 'local' || onlySuggest(S.d.work), onclick: () => importCommentsFlow(w, draft) },
       '-',
       ...(() => { const nb = neighborDrafts(d); return [
         { label: nb.prev ? `前のトラック（${nb.prev.track.title || ''}）を開く` : '前のトラックを開く', disabled: !nb.prev, onclick: () => go(`#/w/${w}/d/${nb.prev.draft.id}`) },

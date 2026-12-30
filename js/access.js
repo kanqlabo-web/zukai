@@ -4,7 +4,7 @@
 // linkRole：'off' | 'viewer' | 'suggester' | 'editor'（リンクを知っている全員） / linkKey：リンク用の合言葉
 // 編集者として招待するリンク：works/{w}/keys/edit = { key }（オーナーだけが読み書き）。URL の ?invite=key で参加すると編集者になる
 import { db, newId } from './db.js';
-import { S } from './state.js';
+import { S, toast } from './state.js';
 import { P } from './model.js';
 import { GROUP_LOOKUP_URL } from './settings.js';
 
@@ -25,6 +25,11 @@ export const isOwner = (work) => myRole(work) === 'owner';
 // 提案を出せる（編集できる人と、閲覧者（提案可））
 export const canSuggest = (work) => ['owner', 'editor', 'suggester'].includes(myRole(work));
 export const onlySuggest = (work) => myRole(work) === 'suggester';
+
+// コメントを保存できなかったとき（comments.js・phone-show.js）
+export const commentFail = (e) => toast(e && e.code === 'permission-denied'
+  ? 'コメントを保存できませんでした。コメントする権限がないようです。ライブラリーのオーナーに確かめてください'
+  : 'コメントを保存できませんでした。通信を確かめてください', 'error', 6000);
 
 export function newShareFields(email) {
   return { participants: [email], owners: [email], viewers: [], suggesters: [], linkRole: 'off', linkKey: newId(20) };

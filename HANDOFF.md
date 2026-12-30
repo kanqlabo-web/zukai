@@ -153,3 +153,4 @@
 - 提案のある文章の欄（2.83.2〜。上の 2.82.0〜 の startNoteEdit はなくした）：書いているあいだも RichEdit のまま `liveLines` で描く。提案モードは欄の文字＝提案のあとで、消した文字を `data-ghost` で差し込む。編集モードは欄の文字＝今の文字で、足す文字を `data-ghost` で差し込む。`data-ghost` と幅のない `data-anchor` は richtext.js が中身・位置に数えない。編集モードで書き直された文章は `planOf` で提案と重ね、承認は `mergeNote` で提案の直しだけを足し引きする。変換中の緑は CSS Custom Highlight（zukai-sg-comp）。
 - 人ごとの色とアイコン（2.84.0〜）：`js/people.js`。`colorOf(email)` は works の participants の順に重ならない色を割り当てる（9色、10人目からは重なる。メンバーでない人は名前から）。`Avatar(by)` は profiles/{email} の photo、なければ色の丸に頭文字。提案の色は CSS 変数 `--sg`（変換中の文字は `--sg-me`）で渡す。
 - 人の色は写真から（2.85.0〜）：`people.js` の `toneOf` がアイコンの写真の目立つ色を取り（localStorage `zukai.tones1` に覚える）、取れなければ participants 順の割り当て。写したコメント（by.copied、email 空）は `emailOf` が participants の profiles の名前と比べ、1人だけ一致すればその人とみなす（表示だけ）。
+- 閲覧者（提案可）のコメント（2.86.0〜）：firestore.rules の `works/{w}/comments`。返信を変えるときは、変えた返信の番号を `rk` に入れて保存する（ルールがそれを見て、自分の返信だけか確かめる）。ルールは Firestore エミュレーターで確かめた。
